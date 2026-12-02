@@ -1,0 +1,23 @@
+Dockerfile
+  s_6fa1526b1218b5::t_e2eb564fbbfc44 3-10,45
+package.json
+  s_6fa1526b1218b5::t_e2eb564fbbfc44 11
+pnpm-lock.yaml
+  s_6fa1526b1218b5::t_190f45cf65e192 8,2030-2031,4032,4765
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "48174945124a6a41ef3a6fbc21ee5f44cb707898",
+  "prompts": {},
+  "sessions": {
+    "s_6fa1526b1218b5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23694-51a3-76c3-88b0-81ba900b3421",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "tezuka.genki <tezuka.genki@gmail.com>"
+    }
+  }
+}
