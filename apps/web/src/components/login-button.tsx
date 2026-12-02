@@ -1,31 +1,44 @@
 'use client';
 import GoogleIcon from '@mui/icons-material/Google';
-import { Button } from '@mui/material';
+import { Alert, Button, Stack } from '@mui/material';
+import { useState } from 'react';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { startGoogleOAuth } from '@/lib/google-oauth';
 import { publicEnv } from '@/lib/env';
 import { APP_ROUTES, DEMO_AUTH_COOKIE } from '@/lib/routes';
-import { GOOGLE_LOGIN_LABEL } from '@/lib/google-login-copy';
+import { errorMessageKey } from '@/lib/error-messages';
+import { messages, type ErrorMessageKey } from '@/lib/messages';
 import { GOOGLE_BRANDED_BUTTON_SX } from './google-brand';
+import { useLocale } from './providers';
 
-export function LoginButton() {
+export function LoginButton({ label, oauthFailed }: { label: string; oauthFailed: boolean }) {
+  const { errors } = messages[useLocale()];
+  const [error, setError] = useState<ErrorMessageKey | null>(oauthFailed ? 'signInFailed' : null);
   const login = async () => {
+    setError(null);
     if (publicEnv.demoMode) {
       document.cookie = `${DEMO_AUTH_COOKIE}=1; Path=/; SameSite=Lax`;
       window.location.href = APP_ROUTES.dashboard;
       return;
     }
-    await startGoogleOAuth(createSupabaseBrowserClient(), window.location.origin);
+    try {
+      await startGoogleOAuth(createSupabaseBrowserClient(), window.location.origin);
+    } catch (caught) {
+      setError(errorMessageKey(caught, 'signInFailed'));
+    }
   };
   return (
-    <Button
-      onClick={login}
-      variant="outlined"
-      size="large"
-      startIcon={<GoogleIcon />}
-      sx={GOOGLE_BRANDED_BUTTON_SX}
-    >
-      {GOOGLE_LOGIN_LABEL}
-    </Button>
+    <Stack spacing={1.25}>
+      {error && <Alert severity="error">{errors[error]}</Alert>}
+      <Button
+        onClick={login}
+        variant="outlined"
+        size="large"
+        startIcon={<GoogleIcon />}
+        sx={GOOGLE_BRANDED_BUTTON_SX}
+      >
+        {label}
+      </Button>
+    </Stack>
   );
 }

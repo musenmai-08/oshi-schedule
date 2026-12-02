@@ -1,16 +1,25 @@
 import type { Metadata } from 'next';
 import './globals.css';
 import { Providers } from '@/components/providers';
+import { LanguageSwitch } from '@/components/language-switch';
+import { getLocale } from '@/lib/request-locale';
+import { messages } from '@/lib/messages';
 
-export const metadata: Metadata = {
-  title: 'Oshi Schedule',
-  description: 'Sync upcoming YouTube streams to your Google Calendar.',
-};
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export async function generateMetadata(): Promise<Metadata> {
+  const { common, login } = messages[await getLocale()];
+  return { title: common.appName, description: login.siteDescription };
+}
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const locale = await getLocale();
   return (
-    <html lang="en">
+    <html lang={locale}>
       <body>
-        <Providers>{children}</Providers>
+        <Providers locale={locale}>
+          <div className="app-frame">
+            <LanguageSwitch locale={locale} />
+            {children}
+          </div>
+        </Providers>
       </body>
     </html>
   );

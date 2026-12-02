@@ -1,19 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import {
-  GOOGLE_CALENDAR_PERMISSION_NOTICE,
-  GOOGLE_CALENDAR_PERMISSION_TITLE,
-  GOOGLE_LOGIN_LABEL,
-} from './google-login-copy';
+import { messages } from './messages';
 
 describe('Google login permission copy', () => {
   it('explains the narrow Calendar purpose before OAuth starts', () => {
-    expect(GOOGLE_CALENDAR_PERMISSION_TITLE).toContain('Google Calendar');
-    expect(GOOGLE_CALENDAR_PERMISSION_NOTICE).toContain('dedicated');
-    expect(GOOGLE_CALENDAR_PERMISSION_NOTICE).toContain('create, update, and delete');
-    expect(GOOGLE_CALENDAR_PERMISSION_NOTICE).toContain('do not read your existing calendars');
+    expect(messages.en.common.calendarPermissionTitle).toContain('Google Calendar');
+    expect(messages.en.common.calendarPermissionNotice).toContain('dedicated');
+    expect(messages.en.common.calendarPermissionNotice).toContain('create, update, and delete');
+    expect(messages.en.common.calendarPermissionNotice).toContain(
+      'do not read your existing calendars',
+    );
+    expect(messages.ja.common.calendarPermissionNotice).toContain('専用の「Oshi Schedule」');
+    expect(messages.ja.common.calendarPermissionNotice).toContain('作成・更新・削除');
+    expect(messages.ja.common.calendarPermissionNotice).toContain(
+      '既存のカレンダーは読み取りません',
+    );
   });
 
   it('uses the localized Google sign-in label', () => {
-    expect(GOOGLE_LOGIN_LABEL).toBe('Sign in with Google');
+    expect(messages.en.login.signIn).toBe('Sign in with Google');
+    expect(messages.ja.login.signIn).toBe('Googleでログイン');
   });
 });

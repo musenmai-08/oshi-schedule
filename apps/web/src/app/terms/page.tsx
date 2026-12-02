@@ -1,16 +1,21 @@
 import type { Metadata } from 'next';
 import { LegalDocument } from '@/components/legal-document';
-import { LEGAL_EFFECTIVE_DATE, LEGAL_LAST_UPDATED_DATE, termsSections } from '@/lib/legal-content';
+import { legalDocuments } from '@/lib/legal-content';
+import { messages } from '@/lib/messages';
+import { getLocale } from '@/lib/request-locale';
 
-export const metadata: Metadata = { title: '利用規約 | 推しスケジュール' };
+export async function generateMetadata(): Promise<Metadata> {
+  const { common } = messages[await getLocale()];
+  return { title: `${common.terms} | ${common.appName}` };
+}
 
-export default function TermsPage() {
+export default async function TermsPage() {
+  const locale = await getLocale();
   return (
     <LegalDocument
-      title="利用規約"
-      effectiveDate={LEGAL_EFFECTIVE_DATE}
-      lastUpdatedDate={LEGAL_LAST_UPDATED_DATE}
-      sections={termsSections}
+      locale={locale}
+      title={messages[locale].common.terms}
+      sections={legalDocuments[locale].terms}
     />
   );
 }

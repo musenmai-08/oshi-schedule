@@ -97,4 +97,20 @@ describe('Google OAuth callback redirects', () => {
       'https://staging.oshi-schedule.com/dashboard?setup=reauth',
     );
   });
+
+  it('uses fixed recovery redirects when OAuth or onboarding requests reject', async () => {
+    const exchangeFailure = dependencies(vi.fn().mockRejectedValue(new Error('provider failure')));
+    expect(
+      (await handleAuthCallback(internalRequest('?code=oauth-code'), exchangeFailure)).headers.get(
+        'location',
+      ),
+    ).toBe('https://staging.oshi-schedule.com/?error=oauth');
+
+    const networkFailure = dependencies(undefined, vi.fn().mockRejectedValue(new Error('fetch')));
+    expect(
+      (await handleAuthCallback(internalRequest('?code=oauth-code'), networkFailure)).headers.get(
+        'location',
+      ),
+    ).toBe('https://staging.oshi-schedule.com/dashboard?setup=failed');
+  });
 });

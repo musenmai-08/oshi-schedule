@@ -1,6 +1,46 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SyncRunView } from '@oshi-schedule/shared';
-import { pollSyncRun } from './api';
+import { ApiNetworkError, apiClient, pollSyncRun } from './api';
+import { errorMessageKey } from './error-messages';
+
+vi.mock('./env', () => ({
+  publicEnv: { demoMode: true, apiUrl: 'https://api.test.invalid' },
+}));
+afterEach(() => vi.unstubAllGlobals());
+
+describe('API failures', () => {
+  it('preserves the API code for classification without using the response message as UI copy', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        Response.json(
+          { error: { code: 'CHANNEL_NOT_FOUND', message: 'provider details' } },
+          { status: 404 },
+        ),
+      ),
+    );
+    const error: unknown = await apiClient.resolve('@missing').catch((error: unknown) => error);
+    expect(error).toMatchObject({ status: 404, code: 'CHANNEL_NOT_FOUND' });
+    expect(errorMessageKey(error)).toBe('channelNotFound');
+  });
+
+  it('uses an HTTP status when the gateway returns a non-JSON error', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('<html>Gateway</html>', { status: 401 })),
+    );
+    const error: unknown = await apiClient.me().catch((error: unknown) => error);
+    expect(error).toMatchObject({ status: 401, code: null });
+    expect(errorMessageKey(error)).toBe('signInRequired');
+  });
+
+  it('distinguishes a failed network connection from a returned HTTP error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+    const error: unknown = await apiClient.me().catch((error: unknown) => error);
+    expect(error).toBeInstanceOf(ApiNetworkError);
+    expect(errorMessageKey(error)).toBe('network');
+  });
+});
 
 const run = (status: SyncRunView['status']): SyncRunView => ({
   id: 'cm0wz73bk0000qzrmn831i7rn',

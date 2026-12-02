@@ -32,6 +32,7 @@ export default defineConfig({
       url: webOrigin,
       reuseExistingServer: false,
       env: {
+        WEB_ORIGIN: webOrigin,
         NEXT_PUBLIC_DEMO_MODE: 'true',
         NEXT_PUBLIC_API_URL: apiOrigin,
         NEXT_PUBLIC_SUPABASE_URL: e2eSupabaseUrl,

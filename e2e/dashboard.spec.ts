@@ -1,4 +1,10 @@
 import { expect, test, type Page } from '@playwright/test';
+import { LOCALE_COOKIE } from '../apps/web/src/lib/locale';
+
+test.beforeEach(async ({ context, baseURL }) => {
+  if (!baseURL) throw new Error('A base URL is required for E2E tests');
+  await context.addCookies([{ name: LOCALE_COOKIE, value: 'en', url: baseURL }]);
+});
 
 async function login(page: Page) {
   await page.goto('/');
@@ -129,39 +135,65 @@ test('認証済みルート遷移とログアウト後のルート保護', async
   await expect(page).toHaveURL(/\/$/);
 });
 
-test('未認証で利用規約とプライバシーポリシーを表示できる', async ({ page }) => {
+test('未認証で両言語の法的文書と審査関連リンクを表示できる', async ({ page }) => {
   await page.goto('/');
   await page.getByRole('link', { name: 'Terms of Service' }).click();
   await expect(page).toHaveURL(/\/terms$/);
-  await expect(page.getByRole('heading', { level: 1, name: '利用規約' })).toBeVisible();
-  await expect(page.getByText(/13歳以上の方を対象/)).toBeVisible();
-  await expect(page.getByRole('link', { name: 'YouTube利用規約' })).toHaveAttribute(
+  const article = page.getByRole('article');
+  await expect(page.getByRole('heading', { level: 1, name: 'Terms of Service' })).toBeVisible();
+  await expect(article).toHaveAttribute('lang', 'en');
+  await expect(article.getByText(/bound by the YouTube Terms of Service/)).toBeVisible();
+  await expect(article.getByRole('link', { name: 'YouTube Terms of Service' })).toHaveAttribute(
+    'href',
+    'https://www.youtube.com/t/terms',
+  );
+  await page.getByRole('button', { name: '日本語', exact: true }).click();
+  await expect(page).toHaveURL(/\/terms$/);
+  await expect(article).toHaveAttribute('lang', 'ja');
+  await expect(article.getByText(/13歳以上の方を対象/)).toBeVisible();
+  await expect(article.getByRole('link', { name: 'YouTube利用規約' })).toHaveAttribute(
     'href',
     'https://www.youtube.com/t/terms',
   );
   await page.getByRole('link', { name: 'ログイン画面に戻る' }).click();
 
-  await page.getByRole('link', { name: 'Privacy Policy' }).click();
+  await page.getByRole('link', { name: 'プライバシーポリシー' }).click();
   await expect(page).toHaveURL(/\/privacy$/);
   await expect(page.getByRole('heading', { level: 1, name: 'プライバシーポリシー' })).toBeVisible();
-  await expect(
-    page.getByRole('heading', { level: 2, name: /Google API Services User Data Policy/ }),
-  ).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Googleプライバシーポリシー' })).toHaveAttribute(
+  await expect(article).toHaveAttribute('lang', 'ja');
+  await expect(article.getByText(/再取得できず22日を超えた/)).toBeVisible();
+  await expect(article.getByRole('link', { name: 'Googleプライバシーポリシー' })).toHaveAttribute(
     'href',
     'https://www.google.com/policies/privacy',
   );
   await expect(
-    page.getByRole('link', { name: 'Googleアカウントのサードパーティとの接続' }),
+    article.getByRole('link', { name: 'Googleアカウントのサードパーティとの接続' }),
   ).toHaveAttribute('href', 'https://myaccount.google.com/connections?filters=3,4&hl=en');
-  await expect(page.getByRole('link', { name: 'ログイン画面に戻る' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'English', exact: true }).click();
+  await expect(page).toHaveURL(/\/privacy$/);
+  await expect(article).toHaveAttribute('lang', 'en');
+  await expect(article.getByText(/more than 22 days old/)).toBeVisible();
+  await expect(article.getByRole('link', { name: 'Google Privacy Policy' })).toHaveAttribute(
+    'href',
+    'https://www.google.com/policies/privacy',
+  );
+  await expect(
+    article.getByRole('link', { name: 'Google API Services User Data Policy' }),
+  ).toHaveAttribute('href', 'https://developers.google.com/terms/api-services-user-data-policy');
+  await expect(
+    article.getByRole('link', { name: 'Third-party connections in your Google Account' }),
+  ).toHaveAttribute('href', 'https://myaccount.google.com/connections?filters=3,4&hl=en');
+  await page.reload();
+  await expect(article).toHaveAttribute('lang', 'en');
+  await expect(page.getByRole('link', { name: 'Back to Sign In' })).toBeVisible();
 });
 
 test('Settingsから認証状態を維持してダッシュボードへ戻れる', async ({ page }) => {
   await login(page);
   await page.goto('/settings');
-  await expect(page.getByRole('heading', { name: 'アカウント設定' })).toBeVisible();
-  await page.getByRole('link', { name: 'ダッシュボードに戻る' }).click();
+  await expect(page.getByRole('heading', { name: 'Account Settings' })).toBeVisible();
+  await page.getByRole('link', { name: 'Back to Dashboard' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole('heading', { name: 'Welcome back' })).toBeVisible();
 });

@@ -1,15 +1,18 @@
+import type { Locale } from './locale';
+
 export interface LegalSectionContent {
   title: string;
   content: string;
   link?: { label: string; href: string };
 }
 
-export const LEGAL_EFFECTIVE_DATE = '2026年8月30日';
-export const LEGAL_LAST_UPDATED_DATE = '2026年10月21日';
+export const LEGAL_EFFECTIVE_DATE = '2026-08-30';
+export const LEGAL_LAST_UPDATED_DATE = '2026-10-21';
 export const LEGAL_OPERATOR = '推しスケジュール運営者';
 export const LEGAL_CONTACT_EMAIL = 'oshi.schedule@gmail.com';
+const LEGAL_OPERATOR_EN = 'Oshi Schedule Operator';
 
-export const termsSections: LegalSectionContent[] = [
+export const termsSections = [
   {
     title: '1. 運営者と本規約',
     content: `推しスケジュール（以下「本サービス」）は、${LEGAL_OPERATOR}が提供します。本規約は、本サービスの利用条件を定めるものです。`,
@@ -69,9 +72,9 @@ export const termsSections: LegalSectionContent[] = [
     title: '12. お問い合わせ',
     content: `本サービスに関するお問い合わせは、${LEGAL_CONTACT_EMAIL}までご連絡ください。`,
   },
-];
+] as const satisfies readonly LegalSectionContent[];
 
-export const privacySections: LegalSectionContent[] = [
+export const privacySections = [
   {
     title: '1. 運営者と適用範囲',
     content: `本プライバシーポリシーは、${LEGAL_OPERATOR}が提供する本サービスにおける利用者情報の取扱いを定めるものです。`,
@@ -139,4 +142,146 @@ export const privacySections: LegalSectionContent[] = [
     content:
       '運営者は、法令、サービス内容または取扱方法の変更に応じて本ポリシーを更新します。変更後の内容は本ページに掲載した時点から効力を生じます。重要な変更がある場合は、本サービス内または本ページで周知します。',
   },
-];
+] as const satisfies readonly LegalSectionContent[];
+
+// Match every section in the Japanese source and reuse its link destination.
+type LegalTranslation<Source extends readonly LegalSectionContent[]> = {
+  [Index in keyof Source]: Pick<LegalSectionContent, 'title' | 'content'> &
+    (Source[Index] extends { link: { href: infer Href extends string } }
+      ? { link: { label: string; href: Href } }
+      : { link?: never });
+};
+
+const termsEnglish = [
+  {
+    title: '1. Operator and These Terms',
+    content: `Oshi Schedule (the “Service”) is provided by the ${LEGAL_OPERATOR_EN}. These Terms set out the conditions for using the Service.`,
+  },
+  {
+    title: '2. Description of the Service',
+    content:
+      'For users in Japan, the Service retrieves schedules for live streams and premieres from registered YouTube channels and syncs them to a Google Calendar that the Service creates for each user. The Service is currently free, but paid features may be added in the future.',
+  },
+  {
+    title: '3. Accounts and Google Connection',
+    content:
+      'The Service is intended for people aged 13 and older and may not be used by anyone under 13. Users must sign in with a Google account that they control and are authorized to use. Google Calendar permissions are used only to create, update, and delete the dedicated calendar and the stream events within it.',
+  },
+  {
+    title: '4. User Responsibilities and Prohibited Conduct',
+    content:
+      'Users must use accurate information and comply with the terms of external services, including Google and YouTube. Unauthorized access, excessive automated activity, use of a third party’s account, interference with the operation of the Service or external services, and conduct contrary to laws, regulations, public order, or morals are prohibited.',
+  },
+  {
+    title: '5. External Services',
+    content:
+      'The Service uses the Google Calendar API, Google authentication, the YouTube Data API, and Supabase. By using the Service, users agree to also be bound by the YouTube Terms of Service. The Service is not provided, warranted, or approved by Google LLC or YouTube. All or part of the Service may become unavailable if the specifications, terms of use, or availability of external services change.',
+    link: { label: 'YouTube Terms of Service', href: termsSections[4].link.href },
+  },
+  {
+    title: '6. Changes to or Suspension of the Service',
+    content:
+      'The Operator may change the Service or suspend or discontinue it in whole or in part when reasonably necessary for maintenance, incident response, security, changes to external services, or other reasons.',
+  },
+  {
+    title: '7. Account Deletion',
+    content:
+      'Users may request account deletion from Settings. The deletion procedure deletes the dedicated calendar if the Google connection is active, then revokes Google authorization and deletes the stored Google credentials, the user’s channel registrations, calendar mapping information, and the app’s user information. If the Google connection has expired and the dedicated calendar cannot be deleted, the user can delete it directly in Google Calendar. If authentication with or communication with an external service fails, the Service keeps the records needed to safely resume the deletion procedure and retries it.',
+  },
+  {
+    title: '8. Fees',
+    content:
+      'If paid features are added, the applicable features, fees, payment terms, and legally required disclosures will be clearly shown in the Service and these Terms will be updated before those features become available. Features that incur charges for users will not be offered until those disclosures and required procedures are complete.',
+  },
+  {
+    title: '9. Disclaimer',
+    content:
+      'The Operator does not guarantee the completeness, accuracy, immediacy, or continuity of stream schedules, sync results, or responses from external services. The Operator is not liable for damages arising from use of, or inability to use, the Service, except where the law does not permit that exclusion of liability.',
+  },
+  {
+    title: '10. Governing Law and Jurisdiction',
+    content:
+      'These Terms are governed by Japanese law. For disputes between a user and the Operator arising in connection with the Service, the Tokyo District Court shall, by agreement, have exclusive jurisdiction as the court of first instance.',
+  },
+  {
+    title: '11. Changes to These Terms',
+    content:
+      'The Operator may change these Terms as needed. The revised Terms take effect when posted on this page. Material changes will be announced in the Service or on this page.',
+  },
+  {
+    title: '12. Contact',
+    content: `For inquiries about the Service, please contact ${LEGAL_CONTACT_EMAIL}.`,
+  },
+] satisfies LegalTranslation<typeof termsSections>;
+
+const privacyEnglish = [
+  {
+    title: '1. Operator and Scope',
+    content: `This Privacy Policy describes how user information is handled in the Service provided by the ${LEGAL_OPERATOR_EN}.`,
+  },
+  {
+    title: '2. Information Collected and Stored',
+    content:
+      'The Service stores Supabase user identifiers and email addresses, verified Google OAuth permissions, encrypted Google refresh tokens, dedicated Google Calendar IDs, the handles, IDs, names, URLs, and thumbnails of registered channels, stream schedules obtained from YouTube, calendar mapping information, sync results, and the status of deletion procedures. Short-lived Google OAuth access tokens are handled temporarily in memory for Calendar API calls and are not stored in the app database.',
+  },
+  {
+    title: '3. Collection and Use of Google User Data',
+    content:
+      'The Service uses Google API Services and YouTube API Services. User identifiers and email addresses obtained from Google are used for authentication, to identify users, and to check whether users are eligible to use the Service. Google Calendar permissions are used only to create a dedicated calendar for each user and to create, update, and delete stream events in that calendar. They are not used to read existing calendar lists, sharing settings, event lists, or free/busy information. Please also refer to the Google Privacy Policy for information about how Google handles data.',
+    link: { label: 'Google Privacy Policy', href: privacySections[2].link.href },
+  },
+  {
+    title: '4. Purposes of Use',
+    content:
+      'Information collected is used for sign-in, Google connection, channel registration, retrieval of stream schedules, calendar sync, guidance on reauthorization and deletion, responding to inquiries, preventing misuse, responding to incidents, and maintaining security.',
+  },
+  {
+    title: '5. Retention and Deletion',
+    content:
+      'The Service is intended for users in Japan. User information, encrypted refresh tokens, dedicated calendar information, and per-user registration and mapping information are stored while the account is active. When account deletion is complete, the associated User record, Google credentials, dedicated calendar connection, channel registrations, and calendar mapping information are deleted. After account deletion, sync run records created by the user are kept for audit purposes with their association to the user removed. They are normally deleted at the next scheduled maintenance after more than 90 days have elapsed since completion. Shared YouTube channel IDs, names, handles, thumbnails, and similar information are regularly retrieved again while the channel is registered, and stream information is retrieved again while it is in scope for sync. During normal operation, YouTube API data that could not be refreshed and is more than 22 days old is deleted, including the channel ID, and the channel is unregistered. Users are advised to register the channel again when necessary. Incidents may delay deletion, and expired information is no longer displayed or synced. The Service attempts to delete managed calendar events, but may be unable to do so, for example if the Google connection has expired. In that case, please delete those events yourself in Google Calendar. As an exception, information that must be kept by law is retained only for the required period.',
+  },
+  {
+    title: '6. Deletion Records and Backups',
+    content:
+      'To prevent duplicate deletion procedures, safely resume them if deletion through an external service fails, and support audits, the Service retains the deletion request status, timestamps, error codes, and snapshots of the Supabase user identifier and dedicated calendar ID. Completed deletion tombstones (deletion procedure records) are purged at the next scheduled maintenance after more than 30 days have elapsed since completion. Deletion procedures that remain incomplete because of an external service failure are retained until completion so they can be safely retried. Even when account deletion removes the app’s User record, sync run records have their user ID set to NULL and remain subject to the 90-day maintenance process. Shared YouTube data is updated and deleted according to retention limits only when there are other subscribers. As a rule, the app schema of the dedicated application database is saved to Amazon S3 once a day as an encrypted backup. S3 Lifecycle makes backups eligible for deletion 7 days after creation, but rounding at date boundaries and asynchronous processing may delay actual deletion. Backups are not erased at the same time as regular data. Supabase Auth authentication data is excluded from these app-managed backups and is subject to the terms of the Supabase Free plan. As an exception, information that must be kept by law is retained only for the required period.',
+  },
+  {
+    title: '7. Logs and Security Measures',
+    content:
+      'In production, retention for error and audit logs from the API, Worker, HTTP API, and database is configured in infrastructure as code (IaC) to be 30 days (14 days in staging). Logs may include request IDs, routes, status, processing times, sync counts, error codes, and source IP addresses for the HTTP API. The system is designed not to log access tokens, refresh tokens, OAuth codes, secrets, API keys, encryption keys, email addresses, Supabase user identifiers, or calendar IDs. Refresh tokens are protected by authenticated encryption, access controls, and least privilege.',
+  },
+  {
+    title: '8. Service Providers, Handling Outside Japan, and Human Access',
+    content:
+      'The Service uses Supabase for authentication and the dedicated application database, AWS for the application, logging, and encrypted backup infrastructure, Google for the Google connection, and YouTube to retrieve stream schedules. These providers handle information to the extent necessary to provide their services. Information may be processed or stored outside Japan as part of their operations. The Operator accesses information only when necessary to handle inquiries, respond to incidents, maintain security, prevent misuse, or meet legal requirements.',
+  },
+  {
+    title: '9. Disclosure to Third Parties and Prohibition on Advertising and Other Uses',
+    content:
+      'The Operator does not disclose user information to third parties except as provided by law, with the user’s consent, or as necessary for service provision by the providers in the preceding section. Google user data is not used or shared for advertising, sold, or used to train AI models.',
+  },
+  {
+    title: '10. Google API Services User Data Policy',
+    content:
+      'Google user data is handled in accordance with the Google API Services User Data Policy, including the Limited Use requirements. Google user data is used only to provide and improve user-facing features of the Service, maintain security, and comply with laws and regulations. It is not repurposed without the user’s consent or a legal basis.',
+    link: { label: 'Google API Services User Data Policy', href: privacySections[9].link.href },
+  },
+  {
+    title: '11. User Requests and Inquiries',
+    content: `Users can unregister a channel from the Dashboard. The Service then deletes the events it manages for that channel, including past events, from the dedicated calendar. Users may request account deletion from Settings to delete their stored Google credentials and registration information. If the Google connection is active, the dedicated calendar is also deleted. If it has expired, please delete the calendar yourself in Google Calendar. These actions do not affect data on YouTube. Users can also revoke the Service’s access through “Third-party connections” in their Google Account. Revoking access through Google is separate from deleting the data stored in the Service. To delete that data, request account deletion from Settings. If you cannot access Settings, or have questions or requests about the handling, deletion, disclosure, or correction of information, please contact ${LEGAL_CONTACT_EMAIL}, as we may need to verify your identity.`,
+    link: {
+      label: 'Third-party connections in your Google Account',
+      href: privacySections[10].link.href,
+    },
+  },
+  {
+    title: '12. Changes to This Policy',
+    content:
+      'The Operator will update this Policy in response to changes in laws or regulations, the Service, or the way information is handled. The revised Policy takes effect when posted on this page. Material changes will be announced in the Service or on this page.',
+  },
+] satisfies LegalTranslation<typeof privacySections>;
+
+export const legalDocuments = {
+  ja: { terms: termsSections, privacy: privacySections },
+  en: { terms: termsEnglish, privacy: privacyEnglish },
+} satisfies Record<Locale, Record<'terms' | 'privacy', readonly LegalSectionContent[]>>;

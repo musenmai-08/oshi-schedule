@@ -1,7 +1,12 @@
 'use client';
 import { CssBaseline, ThemeProvider, createTheme } from '@mui/material';
 import { AppRouterCacheProvider } from '@mui/material-nextjs/v15-appRouter';
-import type { ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
+import type { Locale } from '@/lib/locale';
+
+const LocaleContext = createContext<Locale>('ja');
+
+export const useLocale = () => useContext(LocaleContext);
 
 const theme = createTheme({
   palette: {
@@ -27,12 +32,12 @@ const theme = createTheme({
     },
   },
 });
-export function Providers({ children }: { children: ReactNode }) {
+export function Providers({ children, locale }: { children: ReactNode; locale: Locale }) {
   return (
     <AppRouterCacheProvider>
       <ThemeProvider theme={theme}>
         <CssBaseline />
-        {children}
+        <LocaleContext.Provider value={locale}>{children}</LocaleContext.Provider>
       </ThemeProvider>
     </AppRouterCacheProvider>
   );

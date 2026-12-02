@@ -36,7 +36,8 @@ import type {
 import { MAX_CHANNELS_PER_USER, channelHandleSchema } from '@oshi-schedule/shared';
 import { useCallback, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { ApiClientError, apiClient, pollSyncRun } from '@/lib/api';
+import { apiClient, pollSyncRun } from '@/lib/api';
+import { apiCodeErrorKey, errorMessageKey } from '@/lib/error-messages';
 import {
   dashboardConnectionNotice,
   type GoogleConnectionState,
@@ -46,54 +47,10 @@ import { startGoogleOAuth } from '@/lib/google-oauth';
 import { APP_ROUTES } from '@/lib/routes';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { publicEnv } from '@/lib/env';
+import { messages, type ErrorMessageKey } from '@/lib/messages';
+import { useLocale } from './providers';
 
-const formatDate = (value: string | null) =>
-  value
-    ? new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeStyle: 'short' }).format(
-        new Date(value),
-      )
-    : 'Not yet';
-
-const channelDialogErrorMessage = (caught: unknown, action: 'resolve' | 'register') => {
-  if (caught instanceof ApiClientError) {
-    switch (caught.code) {
-      case 'CHANNEL_NOT_FOUND':
-        return 'No matching YouTube channel was found. Check the handle and try again.';
-      case 'DUPLICATE_CHANNEL':
-        return 'This channel is already registered.';
-      case 'CHANNEL_LIMIT_REACHED':
-        return 'You can register up to 3 channels.';
-      case 'VALIDATION_ERROR':
-        return 'Enter a 3–30 character handle beginning with @.';
-      case 'YOUTUBE_QUOTA_DEFERRED':
-      case 'YOUTUBE_QUOTA_OR_FORBIDDEN':
-      case 'YOUTUBE_API_TIMEOUT':
-      case 'YOUTUBE_API_UNAVAILABLE':
-      case 'YOUTUBE_API_ERROR':
-        return 'Failed to retrieve channel information from YouTube. Please try again later.';
-    }
-  }
-  return action === 'resolve'
-    ? 'Failed to find the channel. Please try again.'
-    : 'Failed to add the channel. Please try again.';
-};
-
-const syncRequestErrorMessage = (caught: unknown) => {
-  if (caught instanceof ApiClientError) {
-    switch (caught.code) {
-      case 'SYNC_COOLDOWN':
-        return 'You can sync again 5 minutes after the previous sync.';
-      case 'SYNC_ALREADY_RUNNING':
-        return 'A sync is already in progress.';
-      case 'SUBSCRIPTION_PAUSED':
-        return 'This channel is paused. Resume it before syncing.';
-      case 'GOOGLE_REAUTH_REQUIRED':
-      case 'GOOGLE_RECONSENT_REQUIRED':
-        return 'Reconnect Google to resume Calendar sync.';
-    }
-  }
-  return 'Failed to start the sync. Please try again.';
-};
+type Notice = keyof typeof messages.en.dashboard.notice;
 
 export function Dashboard({
   initialSetup = null,
@@ -102,6 +59,14 @@ export function Dashboard({
   initialSetup?: SetupRecovery;
   clearSetupQuery?: boolean;
 }) {
+  const locale = useLocale();
+  const { common, dashboard: copy, errors } = messages[locale];
+  const dateFormat = new Intl.DateTimeFormat(locale === 'ja' ? 'ja-JP' : 'en-US', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  });
+  const formatDate = (value: string | null) =>
+    value ? dateFormat.format(new Date(value)) : copy.notYet;
   const router = useRouter();
   const [channels, setChannels] = useState<SubscriptionView[]>([]);
   const [loading, setLoading] = useState(true);
@@ -111,25 +76,25 @@ export function Dashboard({
   const [handle, setHandle] = useState('');
   const [preview, setPreview] = useState<ChannelSummary | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [dialogError, setDialogError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorMessageKey | null>(null);
+  const [dialogError, setDialogError] = useState<ErrorMessageKey | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
   const [syncStates, setSyncStates] = useState<Record<string, SyncRunStatus>>({});
 
   const loadConnection = useCallback(async () => {
     setConnection({ status: 'loading' });
     try {
       setConnection({ status: 'ready', me: await apiClient.me() });
-    } catch {
-      setConnection({ status: 'error' });
+    } catch (caught) {
+      setConnection({ status: 'error', error: errorMessageKey(caught, 'connectionCheckFailed') });
     }
   }, []);
 
   const load = useCallback(async () => {
     try {
       setChannels(await apiClient.channels());
-    } catch {
-      setError('Failed to load registered channels.');
+    } catch (caught) {
+      setError(errorMessageKey(caught, 'loadChannelsFailed'));
     } finally {
       setLoading(false);
     }
@@ -143,25 +108,25 @@ export function Dashboard({
 
   const reconnect = async () => {
     if (publicEnv.demoMode) {
-      setError('Google reconnection is not available in demo mode.');
+      setError('reconnectDemo');
       return;
     }
     try {
       await startGoogleOAuth(createSupabaseBrowserClient(), window.location.origin);
-    } catch {
-      setError('Failed to start Google reconnection. Please try again.');
+    } catch (caught) {
+      setError(errorMessageKey(caught, 'reconnectFailed'));
     }
   };
-  const connectionNotice = dashboardConnectionNotice(connection, setup);
-  const act = async (key: string, action: () => Promise<unknown>, message: string) => {
+  const connectionNotice = dashboardConnectionNotice(connection, setup, locale);
+  const act = async (key: string, action: () => Promise<unknown>, message: Notice) => {
     setBusy(key);
     setError(null);
     try {
       await action();
       setNotice(message);
       await load();
-    } catch {
-      setError('The operation could not be completed. Please try again.');
+    } catch (caught) {
+      setError(errorMessageKey(caught, 'operationFailed'));
     } finally {
       setBusy(null);
     }
@@ -170,14 +135,14 @@ export function Dashboard({
     setDialogError(null);
     const result = channelHandleSchema.safeParse(handle);
     if (!result.success) {
-      setDialogError('Enter a 3–30 character handle beginning with @.');
+      setDialogError('invalidHandle');
       return;
     }
     setBusy('resolve');
     try {
       setPreview(await apiClient.resolve(result.data));
     } catch (caught) {
-      setDialogError(channelDialogErrorMessage(caught, 'resolve'));
+      setDialogError(errorMessageKey(caught, 'findChannelFailed', 'invalidHandle'));
     } finally {
       setBusy(null);
     }
@@ -194,9 +159,9 @@ export function Dashboard({
       await load();
       await loadConnection();
       if (result.sync.status === 'FAILED') {
-        setError('The channel was added, but the initial sync could not be started. Please retry.');
+        setError('initialSyncFailed');
       } else {
-        setNotice('Channel added. The initial sync is queued.');
+        setNotice('channelAdded');
         void watchSync(
           {
             id: result.sync.id,
@@ -207,7 +172,7 @@ export function Dashboard({
         );
       }
     } catch (caught) {
-      setDialogError(channelDialogErrorMessage(caught, 'register'));
+      setDialogError(errorMessageKey(caught, 'addChannelFailed'));
     } finally {
       setBusy(null);
     }
@@ -220,21 +185,20 @@ export function Dashboard({
           setSyncStates((current) => ({ ...current, [accepted.subscriptionId]: run.status })),
       });
       if (!completed) {
-        setNotice('Sync is still in progress. Refresh the page in a few moments.');
+        setNotice('syncStillRunning');
         return;
       }
       await load();
       if (completed.status === 'SUCCESS')
-        setNotice(
-          initial
-            ? 'Initial sync to Google Calendar completed successfully.'
-            : 'Successfully synced to Google Calendar.',
+        setNotice(initial ? 'initialSyncComplete' : 'syncComplete');
+      else if (completed.status === 'DEFERRED') setNotice('syncDeferred');
+      else if (completed.status === 'FAILED') {
+        setError(
+          completed.error ? apiCodeErrorKey(completed.error.code, 'syncFailed') : 'syncFailed',
         );
-      else if (completed.status === 'DEFERRED')
-        setNotice('Sync was deferred. You can try again later.');
-      else if (completed.status === 'FAILED') setError('Sync failed. Select Sync Again to retry.');
-    } catch {
-      setError('Failed to retrieve the sync status. Please refresh the page.');
+      }
+    } catch (caught) {
+      setError(errorMessageKey(caught, 'syncStatusFailed'));
     } finally {
       setSyncStates((current) => {
         const next = { ...current };
@@ -248,10 +212,10 @@ export function Dashboard({
     setError(null);
     try {
       const accepted = await apiClient.sync(subscriptionId);
-      setNotice(accepted.status === 'RUNNING' ? 'Sync in progress.' : 'Sync request accepted.');
+      setNotice(accepted.status === 'RUNNING' ? 'syncInProgress' : 'syncAccepted');
       void watchSync(accepted);
     } catch (caught) {
-      setError(syncRequestErrorMessage(caught));
+      setError(errorMessageKey(caught, 'syncStartFailed'));
     } finally {
       setBusy(null);
     }
@@ -277,10 +241,10 @@ export function Dashboard({
       >
         <Box>
           <Typography variant="h3" component="h1" sx={{ fontSize: { xs: '2rem', md: '2.6rem' } }}>
-            Welcome back
+            {copy.welcome}
           </Typography>
           <Typography color="text.secondary" mt={1}>
-            Keep your favorite creators&apos; upcoming streams in your calendar.
+            {copy.description}
           </Typography>
         </Box>
         <Button
@@ -289,7 +253,7 @@ export function Dashboard({
           onClick={openDialog}
           disabled={channels.length >= MAX_CHANNELS_PER_USER}
         >
-          Add Channel
+          {copy.addChannel}
         </Button>
       </Stack>
       {connectionNotice && (
@@ -305,7 +269,7 @@ export function Dashboard({
                   connectionNotice.action === 'retry' ? void loadConnection() : void reconnect()
                 }
               >
-                {connectionNotice.action === 'retry' ? 'Retry' : 'Reconnect Google'}
+                {connectionNotice.action === 'retry' ? common.retry : common.reconnectGoogle}
               </Button>
             ) : undefined
           }
@@ -316,24 +280,23 @@ export function Dashboard({
       )}
       {connection.status === 'ready' && connection.me.channelReregistrationRequired && (
         <Alert severity="warning" role="alert">
-          A channel registration expired because its YouTube data could not be refreshed. Add the
-          channel again to resume syncing.
+          {copy.registrationExpired}
         </Alert>
       )}
       {error && (
-        <Alert severity="error" onClose={() => setError(null)}>
-          {error}
+        <Alert severity="error" onClose={() => setError(null)} closeText={common.close}>
+          {errors[error]}
         </Alert>
       )}
       <Stack direction="row" justifyContent="space-between" alignItems="center">
-        <Typography variant="h6">Registered Channels</Typography>
+        <Typography variant="h6">{copy.registeredChannels}</Typography>
         <Chip
           label={`${channels.length} / ${MAX_CHANNELS_PER_USER}`}
           color={channels.length >= MAX_CHANNELS_PER_USER ? 'warning' : 'default'}
         />
       </Stack>
       {loading ? (
-        <Stack spacing={2}>
+        <Stack spacing={2} role="status" aria-label={copy.loadingChannels}>
           {[1, 2].map((item) => (
             <Skeleton key={item} variant="rounded" height={180} />
           ))}
@@ -355,12 +318,12 @@ export function Dashboard({
             >
               <AddRoundedIcon color="primary" fontSize="large" />
             </Box>
-            <Typography variant="h6">Add your first channel</Typography>
+            <Typography variant="h6">{copy.firstChannel}</Typography>
             <Typography color="text.secondary" mt={1} mb={3}>
-              Get started with a YouTube @handle.
+              {copy.firstChannelHelp}
             </Typography>
             <Button variant="outlined" onClick={openDialog}>
-              Add Channel
+              {copy.addChannel}
             </Button>
           </CardContent>
         </Card>
@@ -398,12 +361,12 @@ export function Dashboard({
                             }
                             label={
                               syncState === 'QUEUED'
-                                ? 'Queued'
+                                ? copy.queued
                                 : syncState === 'RUNNING'
-                                  ? 'Syncing'
+                                  ? copy.syncing
                                   : channel.status === 'ACTIVE'
-                                    ? 'Active'
-                                    : 'Paused'
+                                    ? copy.active
+                                    : copy.paused
                             }
                           />
                         </Stack>
@@ -417,13 +380,13 @@ export function Dashboard({
                     >
                       <Box>
                         <Typography variant="caption" color="text.secondary">
-                          Last YouTube Fetch
+                          {copy.lastFetch}
                         </Typography>
                         <Typography variant="body2">{formatDate(channel.lastFetchedAt)}</Typography>
                       </Box>
                       <Box>
                         <Typography variant="caption" color="text.secondary">
-                          Last Synced
+                          {copy.lastSync}
                         </Typography>
                         <Typography variant="body2">
                           {formatDate(channel.lastCalendarSyncAt)}
@@ -431,28 +394,28 @@ export function Dashboard({
                       </Box>
                     </Stack>
                     <Stack direction="row" justifyContent="flex-end">
-                      <Tooltip title="Sync Again">
+                      <Tooltip title={copy.syncAgain}>
                         <span>
                           <IconButton
-                            aria-label={`Sync ${channel.title} again`}
+                            aria-label={copy.syncChannel(channel.title)}
                             disabled={busy !== null || channel.status === 'PAUSED' || syncActive}
                             onClick={() => void requestSync(channel.subscriptionId)}
                           >
                             {busy === `sync-${channel.subscriptionId}` || syncActive ? (
-                              <CircularProgress size={22} />
+                              <CircularProgress size={22} aria-label={copy.syncing} />
                             ) : (
                               <SyncRoundedIcon />
                             )}
                           </IconButton>
                         </span>
                       </Tooltip>
-                      <Tooltip title={channel.status === 'ACTIVE' ? 'Pause' : 'Resume'}>
+                      <Tooltip title={channel.status === 'ACTIVE' ? copy.pause : copy.resume}>
                         <span>
                           <IconButton
                             aria-label={
                               channel.status === 'ACTIVE'
-                                ? `Pause ${channel.title}`
-                                : `Resume ${channel.title}`
+                                ? copy.pauseChannel(channel.title)
+                                : copy.resumeChannel(channel.title)
                             }
                             disabled={busy !== null}
                             onClick={() =>
@@ -463,7 +426,7 @@ export function Dashboard({
                                     channel.subscriptionId,
                                     channel.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE',
                                   ),
-                                channel.status === 'ACTIVE' ? 'Channel paused.' : 'Sync resumed.',
+                                channel.status === 'ACTIVE' ? 'channelPaused' : 'syncResumed',
                               )
                             }
                           >
@@ -475,22 +438,18 @@ export function Dashboard({
                           </IconButton>
                         </span>
                       </Tooltip>
-                      <Tooltip title="Remove Channel">
+                      <Tooltip title={copy.remove}>
                         <span>
                           <IconButton
-                            aria-label={`Remove ${channel.title}`}
+                            aria-label={copy.removeChannel(channel.title)}
                             color="error"
                             disabled={busy !== null}
                             onClick={() => {
-                              if (
-                                window.confirm(
-                                  `Remove ${channel.title}? Future events will be deleted from Google Calendar.`,
-                                )
-                              )
+                              if (window.confirm(copy.confirmRemove(channel.title)))
                                 void act(
                                   `delete-${channel.subscriptionId}`,
                                   () => apiClient.remove(channel.subscriptionId),
-                                  'Channel removed.',
+                                  'channelRemoved',
                                 );
                             }}
                           >
@@ -502,7 +461,7 @@ export function Dashboard({
                   </Stack>
                   {channel.lastErrorMessage && (
                     <Alert severity="warning" sx={{ mt: 2 }}>
-                      The last sync attempt failed. Select Sync Again to retry.
+                      {errors.lastSyncFailed}
                     </Alert>
                   )}
                 </CardContent>
@@ -516,29 +475,29 @@ export function Dashboard({
         onClick={() => void load()}
         sx={{ alignSelf: 'center' }}
       >
-        Refresh
+        {copy.refresh}
       </Button>
       <Dialog open={dialogOpen} onClose={() => !busy && closeDialog()} fullWidth maxWidth="sm">
-        <DialogTitle>Add Channel</DialogTitle>
+        <DialogTitle>{copy.addChannel}</DialogTitle>
         <DialogContent>
           <Stack spacing={3} pt={1}>
             {dialogError && (
               <Alert id="channel-dialog-error" severity="error" role="alert" aria-live="assertive">
-                {dialogError}
+                {errors[dialogError]}
               </Alert>
             )}
             <TextField
               autoFocus
-              label="YouTube @handle"
+              label={copy.handle}
               placeholder="@example"
               value={handle}
               onChange={(event) => {
                 setHandle(event.target.value);
                 setPreview(null);
               }}
-              helperText="Enter the channel handle beginning with @, not the channel URL."
+              helperText={copy.handleHelp}
               inputProps={{
-                'aria-label': 'YouTube @handle',
+                'aria-label': copy.handle,
                 'aria-describedby': dialogError ? 'channel-dialog-error' : undefined,
               }}
             />
@@ -558,7 +517,7 @@ export function Dashboard({
                         color="primary"
                         variant="body2"
                       >
-                        View on YouTube
+                        {copy.viewOnYouTube}
                       </Typography>
                     </Box>
                   </Stack>
@@ -568,16 +527,16 @@ export function Dashboard({
           </Stack>
         </DialogContent>
         <DialogActions>
-          <Button onClick={closeDialog}>Cancel</Button>
+          <Button onClick={closeDialog}>{common.cancel}</Button>
           {preview ? (
             <Button variant="contained" onClick={() => void register()} disabled={busy !== null}>
               {busy === 'register' ? (
                 <Stack direction="row" spacing={1} alignItems="center">
                   <CircularProgress size={22} color="inherit" />
-                  <span>Adding channel and starting initial sync…</span>
+                  <span>{copy.adding}</span>
                 </Stack>
               ) : (
-                'Add This Channel'
+                copy.addThisChannel
               )}
             </Button>
           ) : (
@@ -586,7 +545,11 @@ export function Dashboard({
               onClick={() => void resolve()}
               disabled={busy !== null || !handle}
             >
-              {busy === 'resolve' ? <CircularProgress size={22} color="inherit" /> : 'Find Channel'}
+              {busy === 'resolve' ? (
+                <CircularProgress size={22} color="inherit" aria-label={copy.finding} />
+              ) : (
+                copy.findChannel
+              )}
             </Button>
           )}
         </DialogActions>
@@ -595,7 +558,7 @@ export function Dashboard({
         open={Boolean(notice)}
         autoHideDuration={3500}
         onClose={() => setNotice(null)}
-        message={notice}
+        message={notice ? copy.notice[notice] : undefined}
       />
     </Stack>
   );

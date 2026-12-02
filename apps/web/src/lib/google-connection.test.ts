@@ -26,24 +26,31 @@ describe('Google connection UI state', () => {
     const injected = '<img src=x onerror=alert(1)>';
     expect(parseSetupRecovery(injected)).toBeNull();
     expect(
-      JSON.stringify(dashboardConnectionNotice(ready(), parseSetupRecovery(injected))),
+      JSON.stringify(dashboardConnectionNotice(ready(), parseSetupRecovery(injected), 'en')),
     ).not.toContain(injected);
   });
 
   it('shows fixed recovery actions for setup failure and re-consent', () => {
-    expect(dashboardConnectionNotice(ready(), 'failed')).toMatchObject({
+    expect(dashboardConnectionNotice(ready(), 'failed', 'en')).toMatchObject({
       severity: 'error',
       action: 'reconnect',
     });
-    expect(dashboardConnectionNotice(ready(), 'reauth')).toMatchObject({
+    expect(dashboardConnectionNotice(ready(), 'reauth', 'ja')).toMatchObject({
       severity: 'warning',
       action: 'reconnect',
+      title: 'Googleの再認証が必要です',
     });
   });
 
   it('distinguishes loading, API failure, reauthentication and incomplete onboarding', () => {
-    expect(dashboardConnectionNotice({ status: 'loading' }, null)?.action).toBeNull();
-    expect(dashboardConnectionNotice({ status: 'error' }, null)?.action).toBe('retry');
+    expect(dashboardConnectionNotice({ status: 'loading' }, null, 'en')?.action).toBeNull();
+    expect(
+      dashboardConnectionNotice({ status: 'error', error: 'signInRequired' }, null, 'ja'),
+    ).toMatchObject({
+      action: 'retry',
+      title: 'Google連携を確認できませんでした',
+      message: '続けるには、もう一度ログインしてください。',
+    });
     expect(
       dashboardConnectionNotice(
         ready({
@@ -52,11 +59,12 @@ describe('Google connection UI state', () => {
             email: 'hidden@example.com',
             onboardingCompleted: true,
             reauthRequired: true,
-      channelReregistrationRequired: false,
+            channelReregistrationRequired: false,
             calendarStatus: 'ACTIVE',
           },
         }),
         null,
+        'en',
       )?.action,
     ).toBe('reconnect');
     expect(
@@ -67,19 +75,23 @@ describe('Google connection UI state', () => {
             email: 'hidden@example.com',
             onboardingCompleted: false,
             reauthRequired: false,
-      channelReregistrationRequired: false,
+            channelReregistrationRequired: false,
             calendarStatus: 'NOT_CONNECTED',
           },
         }),
         null,
+        'en',
       )?.title,
     ).toContain('incomplete');
-    expect(dashboardConnectionNotice(ready(), null)).toBeNull();
+    expect(dashboardConnectionNotice(ready(), null, 'en')).toBeNull();
   });
 
   it('does not report Settings as connected before data loads or after an API failure', () => {
-    expect(settingsConnectionView({ status: 'loading' }).chipLabel).toBe('Checking');
-    expect(settingsConnectionView({ status: 'error' }).chipLabel).toBe('Unavailable');
-    expect(settingsConnectionView(ready()).chipLabel).toBe('Connected');
+    expect(settingsConnectionView({ status: 'loading' }, 'ja').chipLabel).toBe('確認中');
+    expect(
+      settingsConnectionView({ status: 'error', error: 'connectionCheckFailed' }, 'en').chipLabel,
+    ).toBe('Unavailable');
+    expect(settingsConnectionView(ready(), 'en').chipLabel).toBe('Connected');
+    expect(settingsConnectionView(ready(), 'ja').chipLabel).toBe('連携済み');
   });
 });

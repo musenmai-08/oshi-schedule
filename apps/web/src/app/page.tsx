@@ -5,27 +5,28 @@ import { Box, Chip, Container, Link, Paper, Stack, Typography } from '@mui/mater
 import NextLink from 'next/link';
 import { LoginButton } from '@/components/login-button';
 import { APP_ROUTES } from '@/lib/routes';
-import {
-  GOOGLE_CALENDAR_PERMISSION_NOTICE,
-  GOOGLE_CALENDAR_PERMISSION_TITLE,
-} from '@/lib/google-login-copy';
+import { messages } from '@/lib/messages';
+import { getLocale } from '@/lib/request-locale';
 
-export default function LoginPage() {
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string | string[] }>;
+}) {
+  const { login, common } = messages[await getLocale()];
+  const oauthFailed = (await searchParams).error === 'oauth';
   return (
     <Box
       component="main"
       sx={{
-        minHeight: '100vh',
+        display: 'grid',
+        gridTemplateRows: '1fr auto',
         overflow: 'hidden',
-        position: 'relative',
         background:
           'radial-gradient(circle at 85% 15%, #ffe2eb 0, transparent 34%), radial-gradient(circle at 10% 85%, #eee7ff 0, transparent 35%)',
       }}
     >
-      <Container
-        maxWidth="lg"
-        sx={{ minHeight: '100vh', display: 'grid', alignItems: 'center', py: 5 }}
-      >
+      <Container maxWidth="lg" sx={{ display: 'grid', alignItems: 'center', py: 5 }}>
         <Stack
           direction={{ xs: 'column', md: 'row' }}
           spacing={{ xs: 7, md: 12 }}
@@ -34,7 +35,7 @@ export default function LoginPage() {
           <Stack spacing={3} flex={1}>
             <Chip
               icon={<AutoAwesomeIcon />}
-              label="YouTube streams, synced to your calendar"
+              label={login.tagline}
               color="secondary"
               variant="outlined"
               sx={{ alignSelf: 'flex-start', bgcolor: '#fff' }}
@@ -48,30 +49,28 @@ export default function LoginPage() {
                 letterSpacing: '-.05em',
               }}
             >
-              Never miss your
+              {login.headline}
               <Box component="span" sx={{ color: 'primary.main' }}>
-                favorite creator&apos;s stream.
+                {login.headlineHighlight}
               </Box>
             </Typography>
             <Typography
               color="text.secondary"
               sx={{ fontSize: { xs: '1.05rem', md: '1.2rem' }, lineHeight: 1.9, maxWidth: 570 }}
             >
-              Automatically find upcoming YouTube live streams and premieres and add them to your
-              dedicated Google Calendar.
+              {login.description}
             </Typography>
             <Stack spacing={1.25}>
-              <LoginButton />
+              <LoginButton label={login.signIn} oauthFailed={oauthFailed} />
               <Box>
-                <Typography variant="subtitle2">{GOOGLE_CALENDAR_PERMISSION_TITLE}</Typography>
+                <Typography variant="subtitle2">{common.calendarPermissionTitle}</Typography>
                 <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.7 }}>
-                  {GOOGLE_CALENDAR_PERMISSION_NOTICE}
+                  {common.calendarPermissionNotice}
                 </Typography>
               </Box>
             </Stack>
             <Typography variant="caption" color="text.secondary">
-              You must be at least 13 years old to use this service. By signing in, you agree to the
-              Terms of Service and Privacy Policy.
+              {login.agreement}
             </Typography>
           </Stack>
           <Paper
@@ -86,7 +85,7 @@ export default function LoginPage() {
           >
             <Stack spacing={3}>
               <Typography variant="h5" fontWeight={800}>
-                Upcoming Stream
+                {login.upcoming}
               </Typography>
               <Box
                 sx={{
@@ -97,20 +96,20 @@ export default function LoginPage() {
                 }}
               >
                 <Typography variant="overline" color="primary">
-                  YouTube Live
+                  {login.youtubeLive}
                 </Typography>
-                <Typography fontWeight={800}>A Summer Evening Live</Typography>
+                <Typography fontWeight={800}>{login.sampleTitle}</Typography>
                 <Typography variant="body2" color="text.secondary">
-                  Jul 21, 8:00 PM — 9:00 PM
+                  {login.sampleDate}
                 </Typography>
               </Box>
               <Stack direction="row" spacing={2}>
                 <CalendarMonthIcon color="secondary" />
-                <Typography>Automatically added to your dedicated calendar</Typography>
+                <Typography>{login.sampleCalendar}</Typography>
               </Stack>
               <Stack direction="row" spacing={2}>
                 <SyncIcon color="secondary" />
-                <Typography>Updated hourly with the latest information</Typography>
+                <Typography>{login.sampleUpdated}</Typography>
               </Stack>
             </Stack>
           </Paper>
@@ -120,13 +119,13 @@ export default function LoginPage() {
         component="footer"
         direction="row"
         spacing={3}
-        sx={{ position: 'absolute', bottom: 20, left: 0, right: 0, justifyContent: 'center' }}
+        sx={{ pb: 2.5, justifyContent: 'center' }}
       >
         <Link component={NextLink} href={APP_ROUTES.terms} color="text.secondary">
-          Terms of Service
+          {common.terms}
         </Link>
         <Link component={NextLink} href={APP_ROUTES.privacy} color="text.secondary">
-          Privacy Policy
+          {common.privacy}
         </Link>
       </Stack>
     </Box>

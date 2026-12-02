@@ -21,12 +21,16 @@ import { signOutSession } from '@/lib/auth-actions';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { APP_ROUTES, DEMO_AUTH_COOKIE } from '@/lib/routes';
 import { publicEnv } from '@/lib/env';
+import { errorMessageKey } from '@/lib/error-messages';
+import { messages, type ErrorMessageKey } from '@/lib/messages';
+import { useLocale } from './providers';
 
 export function AppShell({ children }: { children: ReactNode }) {
+  const { common, errors } = messages[useLocale()];
   const router = useRouter();
   const logoutInFlight = useRef(false);
   const [loggingOut, setLoggingOut] = useState(false);
-  const [logoutError, setLogoutError] = useState<string | null>(null);
+  const [logoutError, setLogoutError] = useState<ErrorMessageKey | null>(null);
   const logout = async () => {
     if (logoutInFlight.current) return;
     logoutInFlight.current = true;
@@ -41,15 +45,15 @@ export function AppShell({ children }: { children: ReactNode }) {
       }
       router.replace(APP_ROUTES.root);
       router.refresh();
-    } catch {
-      setLogoutError('Failed to sign out. Please try again.');
+    } catch (caught) {
+      setLogoutError(errorMessageKey(caught, 'signOutFailed'));
     } finally {
       logoutInFlight.current = false;
       setLoggingOut(false);
     }
   };
   return (
-    <Box minHeight="100vh">
+    <Box>
       <AppBar
         position="sticky"
         color="inherit"
@@ -65,7 +69,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Link href={APP_ROUTES.dashboard}>
               <Stack direction="row" alignItems="center" spacing={1}>
                 <FavoriteRoundedIcon color="primary" />
-                <Typography fontWeight={900}>Oshi Schedule</Typography>
+                <Typography fontWeight={900}>{common.appName}</Typography>
               </Stack>
             </Link>
             <Box flex={1} />
@@ -75,7 +79,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               color="inherit"
               startIcon={<SettingsOutlinedIcon />}
             >
-              Settings
+              {common.settings}
             </Button>
             <Button
               color="inherit"
@@ -83,7 +87,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               disabled={loggingOut}
               onClick={() => void logout()}
             >
-              {loggingOut ? 'Signing out…' : 'Sign Out'}
+              {loggingOut ? common.signingOut : common.signOut}
             </Button>
           </Container>
         </Toolbar>
@@ -96,8 +100,13 @@ export function AppShell({ children }: { children: ReactNode }) {
         autoHideDuration={5000}
         onClose={() => setLogoutError(null)}
       >
-        <Alert severity="error" onClose={() => setLogoutError(null)} role="alert">
-          {logoutError}
+        <Alert
+          severity="error"
+          onClose={() => setLogoutError(null)}
+          closeText={common.close}
+          role="alert"
+        >
+          {logoutError && errors[logoutError]}
         </Alert>
       </Snackbar>
     </Box>

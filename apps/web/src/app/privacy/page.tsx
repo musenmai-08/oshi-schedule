@@ -1,20 +1,21 @@
 import type { Metadata } from 'next';
 import { LegalDocument } from '@/components/legal-document';
-import {
-  LEGAL_EFFECTIVE_DATE,
-  LEGAL_LAST_UPDATED_DATE,
-  privacySections,
-} from '@/lib/legal-content';
+import { legalDocuments } from '@/lib/legal-content';
+import { messages } from '@/lib/messages';
+import { getLocale } from '@/lib/request-locale';
 
-export const metadata: Metadata = { title: 'プライバシーポリシー | 推しスケジュール' };
+export async function generateMetadata(): Promise<Metadata> {
+  const { common } = messages[await getLocale()];
+  return { title: `${common.privacy} | ${common.appName}` };
+}
 
-export default function PrivacyPage() {
+export default async function PrivacyPage() {
+  const locale = await getLocale();
   return (
     <LegalDocument
-      title="プライバシーポリシー"
-      effectiveDate={LEGAL_EFFECTIVE_DATE}
-      lastUpdatedDate={LEGAL_LAST_UPDATED_DATE}
-      sections={privacySections}
+      locale={locale}
+      title={messages[locale].common.privacy}
+      sections={legalDocuments[locale].privacy}
     />
   );
 }

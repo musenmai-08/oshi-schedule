@@ -12,11 +12,17 @@ import { publicEnv } from './env';
 
 export class ApiClientError extends Error {
   constructor(
-    readonly code: string,
+    readonly code: string | null,
     message: string,
     readonly status: number,
   ) {
     super(message);
+  }
+}
+
+export class ApiNetworkError extends Error {
+  constructor(cause: unknown) {
+    super('API request could not reach the server', { cause });
   }
 }
 
@@ -35,10 +41,18 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
       ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...init.headers,
     },
+  }).catch((cause: unknown) => {
+    throw new ApiNetworkError(cause);
   });
   if (!response.ok) {
-    const body = (await response.json()) as ApiFailure;
-    throw new ApiClientError(body.error.code, body.error.message, response.status);
+    const body = (await response.json().catch(() => null)) as ApiFailure | null;
+    const code = body?.error?.code;
+    const message = body?.error?.message;
+    throw new ApiClientError(
+      typeof code === 'string' ? code : null,
+      typeof message === 'string' ? message : `HTTP ${response.status}`,
+      response.status,
+    );
   }
   if (response.status === 204) return undefined as T;
   return ((await response.json()) as ApiSuccess<T>).data;

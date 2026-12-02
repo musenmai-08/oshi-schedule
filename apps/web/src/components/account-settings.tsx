@@ -23,21 +23,21 @@ import type { MeView } from '@oshi-schedule/shared';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { apiClient } from '@/lib/api';
+import { errorMessageKey } from '@/lib/error-messages';
 import { settingsConnectionView, type GoogleConnectionState } from '@/lib/google-connection';
 import { startGoogleOAuth } from '@/lib/google-oauth';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { APP_ROUTES } from '@/lib/routes';
 import { publicEnv } from '@/lib/env';
-import {
-  GOOGLE_CALENDAR_PERMISSION_NOTICE,
-  GOOGLE_CALENDAR_PERMISSION_TITLE,
-  GOOGLE_RECONNECT_LABEL,
-} from '@/lib/google-login-copy';
+import { messages, type ErrorMessageKey } from '@/lib/messages';
 import { GOOGLE_BRANDED_BUTTON_SX } from './google-brand';
+import { useLocale } from './providers';
 
 export function AccountSettings() {
+  const locale = useLocale();
+  const { common, settings: copy, errors } = messages[locale];
   const [connection, setConnection] = useState<GoogleConnectionState>({ status: 'loading' });
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<ErrorMessageKey | null>(null);
   const [confirmation, setConfirmation] = useState('');
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -45,8 +45,8 @@ export function AccountSettings() {
     setConnection({ status: 'loading' });
     try {
       setConnection({ status: 'ready', me: await apiClient.me() });
-    } catch {
-      setConnection({ status: 'error' });
+    } catch (caught) {
+      setConnection({ status: 'error', error: errorMessageKey(caught, 'connectionCheckFailed') });
     }
   };
   useEffect(() => {
@@ -54,13 +54,13 @@ export function AccountSettings() {
   }, []);
   const reconnect = async () => {
     if (publicEnv.demoMode) {
-      setError('デモモードではGoogle再連携を実行しません');
+      setError('reconnectDemo');
       return;
     }
     try {
       await startGoogleOAuth(createSupabaseBrowserClient(), window.location.origin);
-    } catch {
-      setError('Google再連携を開始できませんでした。もう一度お試しください。');
+    } catch (caught) {
+      setError(errorMessageKey(caught, 'reconnectFailed'));
     }
   };
   const deleteAccount = async () => {
@@ -70,13 +70,13 @@ export function AccountSettings() {
       if (!publicEnv.demoMode) await createSupabaseBrowserClient().auth.signOut();
       window.location.href = '/';
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : '削除できませんでした');
+      setError(errorMessageKey(caught, 'deleteAccountFailed'));
       setBusy(false);
       setOpen(false);
     }
   };
   const me: MeView | null = connection.status === 'ready' ? connection.me : null;
-  const connectionView = settingsConnectionView(connection);
+  const connectionView = settingsConnectionView(connection, locale);
   return (
     <Stack spacing={4} maxWidth={760}>
       <Button
@@ -85,19 +85,19 @@ export function AccountSettings() {
         startIcon={<ArrowBackRoundedIcon />}
         sx={{ alignSelf: 'flex-start' }}
       >
-        ダッシュボードに戻る
+        {copy.back}
       </Button>
       <Box>
         <Typography variant="h3" component="h1" sx={{ fontSize: { xs: '2rem', md: '2.6rem' } }}>
-          アカウント設定
+          {copy.title}
         </Typography>
         <Typography color="text.secondary" mt={1}>
-          Google連携と保存データを管理します。
+          {copy.description}
         </Typography>
       </Box>
       {error && (
-        <Alert severity="warning" onClose={() => setError(null)}>
-          {error}
+        <Alert severity="warning" onClose={() => setError(null)} closeText={common.close}>
+          {errors[error]}
         </Alert>
       )}
       {connectionView.notice && (
@@ -107,11 +107,11 @@ export function AccountSettings() {
           action={
             connectionView.notice.action === 'retry' ? (
               <Button color="inherit" size="small" onClick={() => void loadConnection()}>
-                再読み込み
+                {copy.retry}
               </Button>
             ) : connectionView.notice.action === 'reconnect' ? (
               <Button color="inherit" size="small" onClick={() => void reconnect()}>
-                Googleを再連携
+                {common.reconnectGoogle}
               </Button>
             ) : undefined
           }
@@ -123,26 +123,26 @@ export function AccountSettings() {
         <CardContent>
           <Stack spacing={2.5}>
             <Stack direction="row" justifyContent="space-between" alignItems="center">
-              <Typography variant="h6">Google連携</Typography>
+              <Typography variant="h6">{copy.googleConnection}</Typography>
               <Chip color={connectionView.chipColor} label={connectionView.chipLabel} />
             </Stack>
             <Divider />
             <Box>
               <Typography variant="caption" color="text.secondary">
-                登録メールアドレス
+                {copy.email}
               </Typography>
-              <Typography>{me?.email ?? '読み込み中…'}</Typography>
+              <Typography>{me?.email ?? copy.loading}</Typography>
             </Box>
             <Box>
               <Typography variant="caption" color="text.secondary">
-                専用カレンダー
+                {copy.dedicatedCalendar}
               </Typography>
               <Typography>{connectionView.calendarLabel}</Typography>
             </Box>
             <Box>
-              <Typography variant="subtitle2">{GOOGLE_CALENDAR_PERMISSION_TITLE}</Typography>
+              <Typography variant="subtitle2">{common.calendarPermissionTitle}</Typography>
               <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.7 }}>
-                {GOOGLE_CALENDAR_PERMISSION_NOTICE}
+                {common.calendarPermissionNotice}
               </Typography>
             </Box>
             <Button
@@ -151,7 +151,7 @@ export function AccountSettings() {
               onClick={() => void reconnect()}
               sx={{ ...GOOGLE_BRANDED_BUTTON_SX, alignSelf: 'flex-start' }}
             >
-              {GOOGLE_RECONNECT_LABEL}
+              {common.reconnectGoogle}
             </Button>
           </Stack>
         </CardContent>
@@ -160,11 +160,9 @@ export function AccountSettings() {
         <CardContent>
           <Stack spacing={2}>
             <Typography variant="h6" color="error">
-              アカウント削除
+              {copy.deletionTitle}
             </Typography>
-            <Typography color="text.secondary">
-              登録チャンネル、同期情報、保存したGoogle認証情報を削除します。Google連携が有効な場合は専用カレンダーも削除します。連携が失効している場合はGoogle Calendar側で削除してください。過去に別のカレンダーへコピーした予定は対象外です。
-            </Typography>
+            <Typography color="text.secondary">{copy.deletionDescription}</Typography>
             <Button
               color="error"
               variant="outlined"
@@ -172,36 +170,42 @@ export function AccountSettings() {
               onClick={() => setOpen(true)}
               sx={{ alignSelf: 'flex-start' }}
             >
-              アカウントを削除
+              {copy.deleteAccount}
             </Button>
           </Stack>
         </CardContent>
       </Card>
       <Dialog open={open} onClose={() => !busy && setOpen(false)} fullWidth maxWidth="sm">
-        <DialogTitle>本当に削除しますか？</DialogTitle>
+        <DialogTitle>{copy.confirmTitle}</DialogTitle>
         <DialogContent>
           <Alert severity="error" sx={{ mb: 3 }}>
-            この操作は取り消せません。Google連携が有効な場合は専用カレンダーも削除されます。
+            {copy.confirmWarning}
           </Alert>
           <Typography mb={1}>
-            確認のため <strong>DELETE</strong> と入力してください。
+            {copy.confirmBefore}
+            <strong>DELETE</strong>
+            {copy.confirmAfter}
           </Typography>
           <TextField
             fullWidth
             value={confirmation}
             onChange={(event) => setConfirmation(event.target.value)}
-            inputProps={{ 'aria-label': '削除確認' }}
+            inputProps={{ 'aria-label': copy.confirmInput }}
           />
         </DialogContent>
         <DialogActions>
-          <Button onClick={() => setOpen(false)}>キャンセル</Button>
+          <Button onClick={() => setOpen(false)}>{common.cancel}</Button>
           <Button
             color="error"
             variant="contained"
             disabled={confirmation !== 'DELETE' || busy}
             onClick={() => void deleteAccount()}
           >
-            {busy ? <CircularProgress size={22} color="inherit" /> : '完全に削除する'}
+            {busy ? (
+              <CircularProgress size={22} color="inherit" aria-label={copy.deleting} />
+            ) : (
+              copy.deletePermanently
+            )}
           </Button>
         </DialogActions>
       </Dialog>

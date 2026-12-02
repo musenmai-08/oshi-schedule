@@ -20,25 +20,31 @@ export async function handleAuthCallback(request: Request, dependencies: AuthCal
   const oauthFailure = new URL(`${APP_ROUTES.root}?error=oauth`, dependencies.webOrigin);
   if (!code) return NextResponse.redirect(oauthFailure);
 
-  const { data, error } = await dependencies.exchangeCodeForSession(code);
-  if (error || !data.session) return NextResponse.redirect(oauthFailure);
+  const result = await dependencies.exchangeCodeForSession(code).catch(() => null);
+  if (!result || result.error || !result.data.session) return NextResponse.redirect(oauthFailure);
 
+  const session = result.data.session;
   const destination = new URL(APP_ROUTES.dashboard, dependencies.webOrigin);
-  if (data.session.provider_refresh_token) {
-    const response = await dependencies.fetch(`${dependencies.apiUrl}/api/v1/onboarding`, {
-      method: 'POST',
-      headers: {
-        authorization: `Bearer ${data.session.access_token}`,
-        'content-type': 'application/json',
-      },
-      body: JSON.stringify({
-        providerRefreshToken: data.session.provider_refresh_token,
-      }),
-    });
-    if (!response.ok) {
-      const body = (await response.json().catch(() => null)) as {
-        error?: { code?: string };
-      } | null;
+  if (session.provider_refresh_token) {
+    const response = await dependencies
+      .fetch(`${dependencies.apiUrl}/api/v1/onboarding`, {
+        method: 'POST',
+        headers: {
+          authorization: `Bearer ${session.access_token}`,
+          'content-type': 'application/json',
+        },
+        body: JSON.stringify({
+          providerRefreshToken: session.provider_refresh_token,
+        }),
+      })
+      .catch(() => null);
+    if (!response?.ok) {
+      const body = (await response?.json().catch(() => null)) as
+        | {
+            error?: { code?: string };
+          }
+        | null
+        | undefined;
       destination.searchParams.set(
         'setup',
         body?.error?.code === 'GOOGLE_RECONSENT_REQUIRED' ||

@@ -15,8 +15,9 @@ export function googleOAuthOptions(origin: string) {
 }
 
 export async function startGoogleOAuth(client: SupabaseClient, origin: string) {
-  return client.auth.signInWithOAuth({
+  const { error } = await client.auth.signInWithOAuth({
     provider: 'google',
     options: googleOAuthOptions(origin),
   });
+  if (error) throw error;
 }

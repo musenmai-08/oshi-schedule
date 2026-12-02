@@ -13,6 +13,11 @@ body {
   background: #fff9fb;
   color: #251c2b;
 }
+.app-frame {
+  display: grid;
+  grid-template-rows: auto 1fr;
+  min-height: 100dvh;
+}
 a {
   color: inherit;
   text-decoration: none;
