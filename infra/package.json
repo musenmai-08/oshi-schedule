@@ -8,7 +8,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "cdk": "cdk",
-    "synth": "cdk synth --quiet"
+    "synth": "cdk synth --quiet -c confirmProduction=DEPLOY_PRODUCTION"
   },
   "dependencies": {
     "aws-cdk-lib": "2.263.0",

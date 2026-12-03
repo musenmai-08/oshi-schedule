@@ -1,3 +1,0 @@
-# Staging accepts no additional Trivy CVEs. Production never consumes this file.
-# See docs/security/container-vulnerability-exceptions.md for the retired
-# Debian-only and staging-only exceptions.

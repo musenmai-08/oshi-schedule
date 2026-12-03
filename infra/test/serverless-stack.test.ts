@@ -23,11 +23,6 @@ const config: DeploymentConfig = {
   region: 'ap-northeast-1',
   deployReady: false,
   bootstrapOnly: false,
-  runtimeArchitecture: 'serverless',
-  serverlessStagingMode: 'cutover',
-  apiDesiredCount: 0,
-  syncPipeDesiredState: 'STOPPED',
-  applicationActivated: false,
   hostedZoneId: 'Z00000000000000000000',
   hostedZoneName: 'oshi-schedule.com',
   webDomainName: 'oshi-schedule.com',
@@ -48,16 +43,6 @@ const config: DeploymentConfig = {
   githubOwner: 'musenmai-08',
   githubRepository: 'oshi-schedule',
   amplifyConnectionPhase: 'connected',
-  imageTag: 'bootstrap-retained-only',
-  apiCpu: 256,
-  apiMemoryMiB: 512,
-  workerCpu: 256,
-  workerMemoryMiB: 512,
-  rdsInstanceType: 'unused',
-  rdsAllocatedStorageGiB: 0,
-  rdsBackupRetentionDays: 0,
-  rdsMultiAz: false,
-  rdsDeletionProtection: false,
   workerScheduleEnabled: true,
 };
 
@@ -85,16 +70,6 @@ const renderProductionPhase = (amplifyConnectionPhase: 'detached' | 'connected')
   productionPhaseTemplates.set(amplifyConnectionPhase, template);
   return template;
 };
-
-let stagingPreviewTemplate: Template | undefined;
-const renderStagingPreview = () =>
-  (stagingPreviewTemplate ??= renderStack('serverless-staging-preview', {
-    ...config,
-    environmentName: 'staging',
-    serverlessStagingMode: 'preview',
-    amplifyConnectionPhase: 'manual',
-    workerScheduleEnabled: false,
-  }));
 
 describe('ServerlessOshiScheduleStack', () => {
   it('alarms on missing scheduled completions and scheduler DLQ messages', () => {
@@ -136,13 +111,6 @@ describe('ServerlessOshiScheduleStack', () => {
       MetricName: 'ApproximateNumberOfMessagesVisible',
       Threshold: 1,
     });
-    expect(
-      Object.values(renderStagingPreview().findResources('AWS::CloudWatch::Alarm')).some(
-        (resource) =>
-          (resource as { Properties?: { TreatMissingData?: string } }).Properties
-            ?.TreatMissingData === 'breaching',
-      ),
-    ).toBe(false);
   }, 20_000);
   it('supplies Node createRequire to ESM Lambda bundles with CommonJS dependencies', () => {
     expect(lambdaBundling.format).toBeDefined();
@@ -334,18 +302,6 @@ describe('ServerlessOshiScheduleStack', () => {
     expect(backupPolicy).not.toContain('s3:DeleteObject');
   });
 
-  it('uses the staging repository’s immutable-ID OIDC subject only for the staging backup role', () => {
-    const roles = Object.values(renderStagingPreview().findResources('AWS::IAM::Role')) as Array<{
-      Properties?: unknown;
-    }>;
-    const backupRole = roles
-      .map((role) => JSON.stringify(role.Properties))
-      .find((role) => role.includes('staging-backup'));
-    expect(backupRole).toContain(
-      'repo:musenmai-08@165903509/oshi-schedule@1308836728:environment:staging-backup',
-    );
-  }, 15_000);
-
   it('pins every production GitHub role to an immutable repository-ID environment subject', () => {
     const roleText = Object.values(render().findResources('AWS::IAM::Role'))
       .map((role) => JSON.stringify(role))
@@ -395,15 +351,11 @@ describe('ServerlessOshiScheduleStack', () => {
     expect(domain.DependsOn?.some((value) => value.includes('AmplifyBranch'))).toBe(true);
   }, 30_000);
 
-  it('destroys an empty staging-preview backup bucket on rollback but retains production backups', () => {
+  it('retains production backups', () => {
     const productionBucket = Object.values(render().findResources('AWS::S3::Bucket'))[0] as {
       DeletionPolicy?: string;
     };
-    const previewBucket = Object.values(
-      renderStagingPreview().findResources('AWS::S3::Bucket'),
-    )[0] as { DeletionPolicy?: string };
     expect(productionBucket?.DeletionPolicy).toBe('Retain');
-    expect(previewBucket?.DeletionPolicy).toBe('Delete');
   }, 15_000);
 
   it('uses Lambda-native runtime limits and keeps the legacy image only as a retained repository', () => {
@@ -450,15 +402,5 @@ describe('ServerlessOshiScheduleStack', () => {
 
     expect(environmentNames('oshi-schedule-production-api')).toContain('SYNC_JOB_QUEUE_URL');
     expect(environmentNames('oshi-schedule-production-worker')).not.toContain('SYNC_JOB_QUEUE_URL');
-  }, 15_000);
-
-  it('keeps the existing staging domain, Amplify app, and ECR rollback assets isolated', () => {
-    const template = renderStagingPreview();
-    template.resourceCountIs('AWS::Amplify::App', 0);
-    template.resourceCountIs('AWS::ECR::Repository', 0);
-    template.resourceCountIs('AWS::ApiGatewayV2::DomainName', 0);
-    template.hasResourceProperties('AWS::Lambda::Function', {
-      FunctionName: 'oshi-schedule-staging-serverless-api',
-    });
   }, 15_000);
 });

@@ -4,10 +4,8 @@ import { describe, expect, it } from 'vitest';
 import {
   loadConfig,
   parseAmplifyConnectionPhase,
-  parseRuntimeArchitecture,
   parseBooleanContext,
   parseNonNegativeIntegerContext,
-  parseSyncPipeDesiredState,
   validateProductionIsolation,
 } from '../lib/config.js';
 
@@ -51,37 +49,13 @@ describe('parseNonNegativeIntegerContext', () => {
   );
 });
 
-describe('parseSyncPipeDesiredState', () => {
-  it.each(['STOPPED', 'RUNNING'] as const)('accepts %s', (value) => {
-    expect(parseSyncPipeDesiredState(value, 'STOPPED')).toBe(value);
-  });
-
-  it.each(['stopped', 'running', 'STARTED', '', true, 1, null])('rejects %j', (value) => {
-    expect(() => parseSyncPipeDesiredState(value, 'STOPPED')).toThrow(
-      'CDK context syncPipeDesiredState must be STOPPED or RUNNING',
-    );
-  });
-});
-
 describe('parseAmplifyConnectionPhase', () => {
-  it.each(['manual', 'domain-detached', 'detached', 'connected'] as const)(
-    'accepts %s',
-    (value) => {
-      expect(parseAmplifyConnectionPhase(value, 'manual')).toBe(value);
-    },
-  );
+  it.each(['detached', 'connected'] as const)('accepts %s', (value) => {
+    expect(parseAmplifyConnectionPhase(value, 'detached')).toBe(value);
+  });
 
   it.each(['', 'connection', 'DOMAIN-DETACHED', true, 1, null])('rejects %j', (value) => {
-    expect(() => parseAmplifyConnectionPhase(value, 'manual')).toThrow(/amplifyConnectionPhase/);
-  });
-});
-
-describe('parseRuntimeArchitecture', () => {
-  it.each(['serverless', 'legacy-ecs'] as const)('accepts %s', (value) => {
-    expect(parseRuntimeArchitecture(value)).toBe(value);
-  });
-  it.each(['ecs', 'lambda', '', true, null])('rejects %j', (value) => {
-    expect(() => parseRuntimeArchitecture(value)).toThrow(/runtimeArchitecture/);
+    expect(() => parseAmplifyConnectionPhase(value, 'detached')).toThrow(/amplifyConnectionPhase/);
   });
 });
 
@@ -123,9 +97,6 @@ describe('loadConfig', () => {
     ...completeDeployContext,
     environment: 'production',
     confirmProduction: 'DEPLOY_PRODUCTION',
-    applicationActivated: 'true',
-    apiDesiredCount: '1',
-    syncPipeDesiredState: 'RUNNING',
     hostedZoneName: 'oshi-schedule.com',
     webDomainName: 'oshi-schedule.com',
     apiDomainName: 'api.oshi-schedule.com',
@@ -150,30 +121,13 @@ describe('loadConfig', () => {
       'arn:aws:secretsmanager:ap-northeast-1:111111111111:secret:oshi-schedule-production/app/database-migration-url-Uv34Wx',
   };
 
-  it('synthesizes staging without a purchased domain', () => {
-    const app = new App({ context: { environment: 'staging' } });
-    const config = loadConfig(app);
-    expect(config.deployReady).toBe(false);
-    expect(config.bootstrapOnly).toBe(false);
-    expect(config.apiDesiredCount).toBe(0);
-    expect(config.syncPipeDesiredState).toBe('STOPPED');
-    expect(config.applicationActivated).toBe(false);
-    expect(config.amplifyConnectionPhase).toBe('manual');
-    expect(config.webDomainName).toBeUndefined();
-    expect(config.monthlyBudgetUsd).toBe(25);
-  });
-
-  it('does not apply the staging budget default to production', () => {
+  it('uses the production defaults', () => {
     const app = new App({
       context: { environment: 'production', confirmProduction: 'DEPLOY_PRODUCTION' },
     });
     expect(loadConfig(app)).toMatchObject({
       monthlyBudgetUsd: 20,
-      apiDesiredCount: 1,
-      syncPipeDesiredState: 'RUNNING',
-      applicationActivated: true,
       amplifyConnectionPhase: 'detached',
-      rdsBackupRetentionDays: 7,
       workerScheduleEnabled: true,
     });
   });
@@ -186,20 +140,22 @@ describe('loadConfig', () => {
 
   it('supports an explicit environment budget override', () => {
     const app = new App({
-      context: { environment: 'staging', monthlyBudgetUsd: 45 },
+      context: { confirmProduction: 'DEPLOY_PRODUCTION', monthlyBudgetUsd: 45 },
     });
     expect(loadConfig(app).monthlyBudgetUsd).toBe(45);
   });
 
   it('rejects deployReady when mandatory deployment inputs are absent', () => {
-    const app = new App({ context: { environment: 'staging', deployReady: 'true' } });
+    const app = new App({
+      context: { confirmProduction: 'DEPLOY_PRODUCTION', deployReady: 'true' },
+    });
     expect(() => loadConfig(app)).toThrow(/requires context/);
   });
 
   it('accepts complete application Secret ARNs for a full deploy', () => {
-    expect(loadConfig(new App({ context: completeDeployContext }))).toMatchObject({
-      googleClientSecretArn: completeDeployContext.googleClientSecretArn,
-      youtubeApiKeySecretArn: completeDeployContext.youtubeApiKeySecretArn,
+    expect(loadConfig(new App({ context: productionDeployContext }))).toMatchObject({
+      googleClientSecretArn: productionDeployContext.googleClientSecretArn,
+      youtubeApiKeySecretArn: productionDeployContext.youtubeApiKeySecretArn,
     });
   });
 
@@ -226,17 +182,17 @@ describe('loadConfig', () => {
       },
     ],
   ])('rejects %s before synth', (_name, patch) => {
-    expect(() => loadConfig(new App({ context: { ...completeDeployContext, ...patch } }))).toThrow(
-      /googleClientSecretArn must be the complete ARN/,
-    );
+    expect(() =>
+      loadConfig(new App({ context: { ...productionDeployContext, ...patch } })),
+    ).toThrow(/googleClientSecretArn must be the complete ARN/);
   });
 
   it('requires production-specific Secret ARNs instead of accepting staging ARNs', () => {
     const productionContext = {
       ...productionDeployContext,
       supabaseServiceRoleSecretArn: completeDeployContext.supabaseServiceRoleSecretArn,
-      googleClientSecretArn: completeDeployContext.googleClientSecretArn,
-      youtubeApiKeySecretArn: completeDeployContext.youtubeApiKeySecretArn,
+      googleClientSecretArn: productionDeployContext.googleClientSecretArn,
+      youtubeApiKeySecretArn: productionDeployContext.youtubeApiKeySecretArn,
       tokenEncryptionKeysSecretArn: completeDeployContext.tokenEncryptionKeysSecretArn,
     };
     expect(() => loadConfig(new App({ context: productionContext }))).toThrow(
@@ -330,29 +286,15 @@ describe('loadConfig', () => {
   });
 
   it('keeps synth-only behavior when deployReady is the CLI string false', () => {
-    const app = new App({ context: { environment: 'staging', deployReady: 'false' } });
+    const app = new App({
+      context: { confirmProduction: 'DEPLOY_PRODUCTION', deployReady: 'false' },
+    });
     expect(loadConfig(app).deployReady).toBe(false);
   });
 
-  it('parses CLI boolean strings for bootstrap, RDS, and worker settings', () => {
-    const app = new App({
-      context: {
-        environment: 'staging',
-        deployReady: 'true',
-        bootstrapOnly: 'true',
-        awsAccount: '111111111111',
-        rdsMultiAz: 'true',
-        rdsDeletionProtection: 'false',
-        workerScheduleEnabled: 'true',
-      },
-    });
-    expect(loadConfig(app)).toMatchObject({
-      deployReady: true,
-      bootstrapOnly: true,
-      rdsMultiAz: true,
-      rdsDeletionProtection: false,
-      workerScheduleEnabled: true,
-    });
+  it('rejects the retired staging context', () => {
+    const app = new App({ context: { ...productionDeployContext, environment: 'staging' } });
+    expect(() => loadConfig(app)).toThrow(/production is the only deployed environment/);
   });
 
   it('requires an explicit production acknowledgement', () => {
@@ -384,42 +326,12 @@ describe('loadConfig', () => {
     expect(() => loadConfig(app)).toThrow(/must be detached or connected/);
   });
 
-  it('rejects application activation bypasses outside bootstrap-only mode', () => {
-    expect(() =>
-      loadConfig(
-        new App({
-          context: {
-            environment: 'staging',
-            apiDesiredCount: 1,
-            syncPipeDesiredState: 'STOPPED',
-            applicationActivated: false,
-          },
-        }),
-      ),
-    ).toThrow(/applicationActivated=false requires/);
-    expect(() =>
-      loadConfig(
-        new App({
-          context: {
-            environment: 'staging',
-            apiDesiredCount: 0,
-            syncPipeDesiredState: 'RUNNING',
-            applicationActivated: false,
-          },
-        }),
-      ),
-    ).toThrow(/applicationActivated=false requires/);
-  });
-
   it('does not require full rollout state for bootstrap-only synth', () => {
     const config = loadConfig(
       new App({
         context: {
-          environment: 'staging',
+          confirmProduction: 'DEPLOY_PRODUCTION',
           bootstrapOnly: true,
-          apiDesiredCount: 2,
-          syncPipeDesiredState: 'RUNNING',
-          applicationActivated: false,
         },
       }),
     );

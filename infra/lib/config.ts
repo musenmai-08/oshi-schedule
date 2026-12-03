@@ -5,11 +5,7 @@ import {
   type StagingPublicIdentifierFingerprints,
 } from './environment-boundary.js';
 
-export type EnvironmentName = 'staging' | 'production';
-export type SyncPipeDesiredState = 'STOPPED' | 'RUNNING';
-export type AmplifyConnectionPhase = 'manual' | 'domain-detached' | 'detached' | 'connected';
-export type RuntimeArchitecture = 'serverless' | 'legacy-ecs';
-export type ServerlessStagingMode = 'preview' | 'cutover';
+export type AmplifyConnectionPhase = 'detached' | 'connected';
 
 export const PRODUCTION_WEB_DOMAIN = 'oshi-schedule.com';
 export const PRODUCTION_API_DOMAIN = 'api.oshi-schedule.com';
@@ -49,25 +45,15 @@ export const applicationSecretArnDefinitions = [
 ] as const;
 
 export interface DeploymentConfig {
-  environmentName: EnvironmentName;
+  environmentName: 'production';
   account?: string;
   region: string;
   deployReady: boolean;
   bootstrapOnly: boolean;
-  runtimeArchitecture: RuntimeArchitecture;
-  serverlessStagingMode: ServerlessStagingMode;
-  apiDesiredCount: number;
-  syncPipeDesiredState: SyncPipeDesiredState;
-  applicationActivated: boolean;
   hostedZoneId?: string;
   hostedZoneName?: string;
   webDomainName?: string;
   apiDomainName?: string;
-  /**
-   * Public API origin used by the Web build.  This is intentionally separate
-   * from apiDomainName so a staging preview can retain the legacy API custom
-   * domain for rollback while its Web traffic is evaluated against HTTP API.
-   */
   webApiOrigin?: string;
   certificateArn?: string;
   alertEmail?: string;
@@ -85,16 +71,6 @@ export interface DeploymentConfig {
   githubOwner: string;
   githubRepository: string;
   amplifyConnectionPhase: AmplifyConnectionPhase;
-  imageTag: string;
-  apiCpu: number;
-  apiMemoryMiB: number;
-  workerCpu: number;
-  workerMemoryMiB: number;
-  rdsInstanceType: string;
-  rdsAllocatedStorageGiB: number;
-  rdsBackupRetentionDays: number;
-  rdsMultiAz: boolean;
-  rdsDeletionProtection: boolean;
   workerScheduleEnabled: boolean;
 }
 
@@ -133,41 +109,13 @@ export const parseNonNegativeIntegerContext = (
   return parsed;
 };
 
-export const parseSyncPipeDesiredState = (
-  value: unknown,
-  defaultValue: SyncPipeDesiredState,
-): SyncPipeDesiredState => {
-  const parsed = value === undefined ? defaultValue : value;
-  if (parsed !== 'STOPPED' && parsed !== 'RUNNING') {
-    throw new Error('CDK context syncPipeDesiredState must be STOPPED or RUNNING');
-  }
-  return parsed;
-};
-
 export const parseAmplifyConnectionPhase = (
   value: unknown,
   defaultValue: AmplifyConnectionPhase,
 ): AmplifyConnectionPhase => {
   const parsed = value === undefined ? defaultValue : value;
-  if (!['manual', 'domain-detached', 'detached', 'connected'].includes(String(parsed))) {
-    throw new Error(
-      'CDK context amplifyConnectionPhase must be manual, domain-detached, detached, or connected',
-    );
-  }
-  return parsed as AmplifyConnectionPhase;
-};
-
-export const parseRuntimeArchitecture = (value: unknown): RuntimeArchitecture => {
-  const parsed = value === undefined ? 'serverless' : value;
-  if (parsed !== 'serverless' && parsed !== 'legacy-ecs')
-    throw new Error('CDK context runtimeArchitecture must be serverless or legacy-ecs');
-  return parsed;
-};
-
-export const parseServerlessStagingMode = (value: unknown): ServerlessStagingMode => {
-  const parsed = value === undefined ? 'preview' : value;
-  if (parsed !== 'preview' && parsed !== 'cutover')
-    throw new Error('CDK context serverlessStagingMode must be preview or cutover');
+  if (parsed !== 'detached' && parsed !== 'connected')
+    throw new Error('production amplifyConnectionPhase must be detached or connected');
   return parsed;
 };
 
@@ -242,7 +190,6 @@ export const validateProductionIsolation = (
   config: DeploymentConfig,
   stagingFingerprints: StagingPublicIdentifierFingerprints = stagingPublicIdentifierFingerprints,
 ): void => {
-  if (config.environmentName !== 'production') return;
   if (!config.account || !/^\d{12}$/.test(config.account))
     throw new Error('production account must be a 12-digit AWS account ID');
   if (!/^[a-z]{2}(?:-gov)?-[a-z]+-\d$/.test(config.region))
@@ -308,8 +255,6 @@ export const validateProductionIsolation = (
     throw new Error('production googleClientId is malformed');
   if (config.alertEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.alertEmail))
     throw new Error('production alertEmail is malformed');
-  if (config.runtimeArchitecture === 'legacy-ecs' && !/^sha256:[0-9a-f]{64}$/.test(config.imageTag))
-    throw new Error('production imageTag must be an immutable sha256 digest');
   if (config.account && config.certificateArn) {
     const certificatePattern = new RegExp(
       `^arn:(?:aws|aws-us-gov|aws-cn):acm:${escapeRegularExpression(config.region)}:` +
@@ -357,10 +302,16 @@ const validateApplicationSecretArns = (config: DeploymentConfig): void => {
 };
 
 export const loadConfig = (app: App): DeploymentConfig => {
-  const environmentName = optionalString(app, 'environment') ?? 'staging';
-  if (environmentName !== 'staging' && environmentName !== 'production') {
-    throw new Error('environment must be staging or production');
+  const environmentName = optionalString(app, 'environment') ?? 'production';
+  if (environmentName !== 'production') {
+    throw new Error('production is the only deployed environment');
   }
+  const architecture = optionalString(app, 'runtimeArchitecture');
+  if (architecture && architecture !== 'serverless')
+    throw new Error('production requires runtimeArchitecture=serverless');
+  const legacyMode = optionalString(app, 'serverlessStagingMode');
+  if (legacyMode && legacyMode !== 'cutover')
+    throw new Error('staging preview mode has been retired');
 
   const config: DeploymentConfig = {
     environmentName,
@@ -371,25 +322,6 @@ export const loadConfig = (app: App): DeploymentConfig => {
       'bootstrapOnly',
       app.node.tryGetContext('bootstrapOnly'),
       false,
-    ),
-    runtimeArchitecture: parseRuntimeArchitecture(app.node.tryGetContext('runtimeArchitecture')),
-    serverlessStagingMode: parseServerlessStagingMode(
-      app.node.tryGetContext('serverlessStagingMode') ??
-        (environmentName === 'production' ? 'cutover' : 'preview'),
-    ),
-    apiDesiredCount: parseNonNegativeIntegerContext(
-      'apiDesiredCount',
-      app.node.tryGetContext('apiDesiredCount'),
-      environmentName === 'staging' ? 0 : 1,
-    ),
-    syncPipeDesiredState: parseSyncPipeDesiredState(
-      app.node.tryGetContext('syncPipeDesiredState'),
-      environmentName === 'staging' ? 'STOPPED' : 'RUNNING',
-    ),
-    applicationActivated: parseBooleanContext(
-      'applicationActivated',
-      app.node.tryGetContext('applicationActivated'),
-      environmentName === 'production',
     ),
     hostedZoneId: optionalString(app, 'hostedZoneId'),
     hostedZoneName: optionalString(app, 'hostedZoneName'),
@@ -414,72 +346,29 @@ export const loadConfig = (app: App): DeploymentConfig => {
     ),
     monthlyBudgetUsd: Number(
       app.node.tryGetContext('monthlyBudgetUsd') ??
-        app.node.tryGetContext(
-          environmentName === 'staging' ? 'stagingMonthlyBudgetUsd' : 'productionMonthlyBudgetUsd',
-        ) ??
-        (environmentName === 'staging' ? 25 : 20),
+        app.node.tryGetContext('productionMonthlyBudgetUsd') ??
+        20,
     ),
     githubOwner: optionalString(app, 'githubOwner') ?? 'REQUIRED_GITHUB_OWNER',
     githubRepository: optionalString(app, 'githubRepository') ?? 'REQUIRED_GITHUB_REPOSITORY',
     amplifyConnectionPhase: parseAmplifyConnectionPhase(
       app.node.tryGetContext('amplifyConnectionPhase'),
-      environmentName === 'staging' ? 'manual' : 'detached',
-    ),
-    imageTag: optionalString(app, 'imageTag') ?? 'bootstrap-required',
-    apiCpu: Number(app.node.tryGetContext('apiCpu') ?? 256),
-    apiMemoryMiB: Number(app.node.tryGetContext('apiMemoryMiB') ?? 512),
-    workerCpu: Number(app.node.tryGetContext('workerCpu') ?? 256),
-    workerMemoryMiB: Number(app.node.tryGetContext('workerMemoryMiB') ?? 512),
-    rdsInstanceType: optionalString(app, 'rdsInstanceType') ?? 't4g.micro',
-    rdsAllocatedStorageGiB: Number(app.node.tryGetContext('rdsAllocatedStorageGiB') ?? 20),
-    rdsBackupRetentionDays: Number(
-      app.node.tryGetContext('rdsBackupRetentionDays') ??
-        (environmentName === 'production' ? 7 : 1),
-    ),
-    rdsMultiAz: parseBooleanContext('rdsMultiAz', app.node.tryGetContext('rdsMultiAz'), false),
-    rdsDeletionProtection: parseBooleanContext(
-      'rdsDeletionProtection',
-      app.node.tryGetContext('rdsDeletionProtection'),
-      true,
+      'detached',
     ),
     workerScheduleEnabled: parseBooleanContext(
       'workerScheduleEnabled',
       app.node.tryGetContext('workerScheduleEnabled'),
-      environmentName === 'production',
+      true,
     ),
   };
 
   if (!Number.isFinite(config.monthlyBudgetUsd) || config.monthlyBudgetUsd <= 0) {
     throw new Error('monthlyBudgetUsd must be a positive number');
   }
-  if (
-    !Number.isInteger(config.rdsBackupRetentionDays) ||
-    config.rdsBackupRetentionDays < 0 ||
-    config.rdsBackupRetentionDays > 35
-  ) {
-    throw new Error('rdsBackupRetentionDays must be an integer between 0 and 35');
-  }
-  if (
-    environmentName === 'production' &&
-    config.runtimeArchitecture === 'legacy-ecs' &&
-    config.rdsBackupRetentionDays !== 7
-  ) {
-    throw new Error('production requires rdsBackupRetentionDays=7');
-  }
-  if (config.runtimeArchitecture === 'serverless' && config.backupRetentionDays !== 7)
+  if (config.backupRetentionDays !== 7)
     throw new Error('serverless architecture requires backupRetentionDays=7');
-  if (environmentName === 'production' && config.runtimeArchitecture !== 'serverless')
-    throw new Error('production requires runtimeArchitecture=serverless');
-  if (environmentName === 'production' && !config.workerScheduleEnabled)
+  if (!config.workerScheduleEnabled)
     throw new Error('production requires workerScheduleEnabled=true');
-  if (environmentName === 'production' && config.serverlessStagingMode !== 'cutover')
-    throw new Error('production requires serverlessStagingMode=cutover');
-  if (
-    environmentName === 'production' &&
-    !['detached', 'connected'].includes(config.amplifyConnectionPhase)
-  ) {
-    throw new Error('production amplifyConnectionPhase must be detached or connected');
-  }
   if (config.webApiOrigin) {
     let parsedWebApiOrigin: URL;
     try {
@@ -497,27 +386,11 @@ export const loadConfig = (app: App): DeploymentConfig => {
     ) {
       throw new Error('webApiOrigin must be an HTTPS origin without credentials, path, or query');
     }
-    if (
-      environmentName === 'production' &&
-      config.apiDomainName &&
-      parsedWebApiOrigin.origin !== `https://${config.apiDomainName}`
-    ) {
+    if (config.apiDomainName && parsedWebApiOrigin.origin !== `https://${config.apiDomainName}`) {
       throw new Error('production webApiOrigin must equal the configured apiDomainName origin');
     }
   }
-  if (
-    !config.bootstrapOnly &&
-    !config.applicationActivated &&
-    (config.apiDesiredCount !== 0 || config.syncPipeDesiredState !== 'STOPPED')
-  ) {
-    throw new Error(
-      'applicationActivated=false requires apiDesiredCount=0 and syncPipeDesiredState=STOPPED',
-    );
-  }
-  if (
-    environmentName === 'production' &&
-    app.node.tryGetContext('confirmProduction') !== 'DEPLOY_PRODUCTION'
-  ) {
+  if (app.node.tryGetContext('confirmProduction') !== 'DEPLOY_PRODUCTION') {
     throw new Error('production requires -c confirmProduction=DEPLOY_PRODUCTION');
   }
   if (config.deployReady) {
@@ -537,13 +410,12 @@ export const loadConfig = (app: App): DeploymentConfig => {
       'googleClientSecretArn',
       'youtubeApiKeySecretArn',
       'tokenEncryptionKeysSecretArn',
-      ...(config.runtimeArchitecture === 'serverless'
-        ? (['databaseUrlSecretArn', 'databaseMigrationUrlSecretArn'] as const)
-        : []),
+      'databaseUrlSecretArn',
+      'databaseMigrationUrlSecretArn',
+      'googleClientId',
     ] as const) {
       requiredForDeploy(config, key);
     }
-    if (environmentName === 'production') requiredForDeploy(config, 'googleClientId');
     validateApplicationSecretArns(config);
     validateProductionIsolation(config);
     if (
@@ -552,14 +424,8 @@ export const loadConfig = (app: App): DeploymentConfig => {
     ) {
       throw new Error('CDK deploy requires githubOwner and githubRepository');
     }
-    if (
-      environmentName === 'production' &&
-      (config.githubOwner !== GITHUB_OWNER || config.githubRepository !== GITHUB_REPOSITORY)
-    ) {
+    if (config.githubOwner !== GITHUB_OWNER || config.githubRepository !== GITHUB_REPOSITORY) {
       throw new Error('production GitHub repository must match the immutable repository identity');
-    }
-    if (config.runtimeArchitecture === 'legacy-ecs' && config.imageTag === 'bootstrap-required') {
-      throw new Error('CDK deploy requires an existing immutable imageTag');
     }
   }
 

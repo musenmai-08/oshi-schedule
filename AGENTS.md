@@ -2,7 +2,7 @@
 
 ## Context and scope
 
-- [`docs/operations/staging-handoff.md`](docs/operations/staging-handoff.md)を現在状態の第一参照先とし、記録済みの完了調査を繰り返さない。長い現在状態をプロンプトへ毎回転記しない。
+- [`docs/operations/production-handoff.md`](docs/operations/production-handoff.md)を現在状態の第一参照先とし、記録済みの完了調査を繰り返さない。長い現在状態をプロンプトへ毎回転記しない。
 - 中断後は`git status`、`git diff`、handoffから未完了部分を特定し、既存変更を保持して続きから再開する。
 - 通常タスクは依頼に直接関係するファイルと経路へ調査・変更を絞り、repo全体監査や無差別な全体検索をデフォルトで行わない。
 
@@ -13,7 +13,7 @@
 
 ## AWS safety
 
-- AWS確認は`pnpm staging:preflight`と`pnpm staging:status`を優先する。handoffはsnapshot、これらはAWS read-onlyの実状態確認として扱い、FAIL時はAWS writeへ進まない。
+- AWS確認は本番アカウント・stack・対象リソースの読み取りを優先する。preflightの不一致があればAWS writeへ進まない。
 - preflightのPASSはAWS write承認ではない。AWS writeは対象工程ごとのユーザー明示承認を必要とする。
 
 ## Reporting

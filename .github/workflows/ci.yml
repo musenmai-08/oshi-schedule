@@ -82,12 +82,10 @@ jobs:
           docs/api/openapi.yaml
           amplify.yml
           .github/workflows/ci.yml
-          .github/workflows/deploy-staging.yml
           .github/workflows/deploy-production.yml
           .github/workflows/migrate-production.yml
           .github/workflows/connect-production-amplify.yml
           .github/workflows/backup-production.yml
-          .github/workflows/backup-staging.yml
       - name: CDK assertions and synth
         run: |
           pnpm --filter @oshi-schedule/infra test
