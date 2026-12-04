@@ -12,6 +12,8 @@ staging serverlessスタックと、専用Amplify・ECR・ACM・DNSレコード2
 
 本番 `oshi_runtime` をrotationし、旧パスワードの拒否を直接接続で確認した。API・Workerは同じLambdaコードで新しいSecretを読み込み、`/health`・`/ready` は200。22:27 JSTの定期同期がSUCCESS、期限超過データは0件。[本番バックアップ実行結果](https://github.com/musenmai-08/oshi-schedule/actions/runs/47115827115)
 
-migration用 `postgres` の直接更新は拒否された。現行Secretの有効性を確認し、未使用の候補版を解除した。次回は承認済みの作業時間帯で本番Supabase Dashboardの **Database → Settings → Reset database password** を使い、新パスワードを `oshi-schedule-production/app/database-migration-url` に反映する。既存URLのhost・port・schema・TLS設定を保持し、direct/session接続と本番backupを検証する。以前共有していたmigration資格情報の失効はこの作業で確認する。
+migration用 `postgres` の直接更新は拒否され、12月3日は現行Secretを維持した。
+
+2026-12-04 20:54 JSTに、本番Supabase Dashboardの **Database → Settings → Reset database password** で更新したmigration資格情報を `oshi-schedule-production/app/database-migration-url` に反映した。既存URLのhost・port・schema・TLS設定を保持した。session poolerの接続、`prisma migrate status`、新資格情報を使ったS3バックアップを検証した。[本番バックアップ実行結果](https://github.com/musenmai-08/oshi-schedule/actions/runs/47329415222)
 
 旧MySQLスナップショット2本は暗号化済みで他アカウントへのrestore共有はない。復元内容と保存要件の確認後に削除可否を確定する。旧Supabase Auth project ref は `ktxfqapwwuhussvneymi`。Dashboardで同refの存在、依存先、保存要件を確認し、不要と判断できた場合は旧プロジェクトの **Settings → General → Delete project** で処理する。
