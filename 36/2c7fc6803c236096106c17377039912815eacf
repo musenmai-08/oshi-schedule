@@ -1,0 +1,19 @@
+docs/operations/production-handoff.md
+  s_6fa1526b1218b5::t_d80d2a97e31691 15-17
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.7",
+  "base_commit_sha": "362c7fc6803c236096106c17377039912815eacf",
+  "prompts": {},
+  "sessions": {
+    "s_6fa1526b1218b5": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "01a23694-51a3-76c3-88b0-81ba900b3421",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "tezuka.genki <tezuka.genki@gmail.com>"
+    }
+  }
+}
