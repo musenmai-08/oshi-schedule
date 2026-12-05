@@ -33,8 +33,7 @@ const requiredKeys = [...allowedKeys].filter(
 );
 
 export const parseServerlessContext = (environment, text) => {
-  if (!['staging', 'production'].includes(environment))
-    throw new Error('environment must be staging or production');
+  if (environment !== 'production') throw new Error('production is the only deployed environment');
   let parsed;
   try {
     parsed = JSON.parse(text);
@@ -49,39 +48,36 @@ export const parseServerlessContext = (environment, text) => {
     (key) => typeof parsed[key] !== 'string' || parsed[key].trim() === '',
   );
   if (missing.length) throw new Error(`missing serverless context: ${missing.join(', ')}`);
-  if (environment === 'production') {
-    if (parsed.webDomainName !== 'oshi-schedule.com')
-      throw new Error('production webDomainName must be oshi-schedule.com');
-    if (parsed.apiDomainName !== 'api.oshi-schedule.com')
-      throw new Error('production apiDomainName must be api.oshi-schedule.com');
-    if (!['detached', 'connected'].includes(parsed.amplifyConnectionPhase))
-      throw new Error('production Amplify phase must be detached or connected');
-    if (parsed.githubOwner !== 'musenmai-08' || parsed.githubRepository !== 'oshi-schedule')
-      throw new Error('production GitHub repository identity is not approved');
-    if (parsed.workerScheduleEnabled !== true)
-      throw new Error('production workerScheduleEnabled must be true');
-  }
+  if (parsed.webDomainName !== 'oshi-schedule.com')
+    throw new Error('production webDomainName must be oshi-schedule.com');
+  if (parsed.apiDomainName !== 'api.oshi-schedule.com')
+    throw new Error('production apiDomainName must be api.oshi-schedule.com');
+  if (!['detached', 'connected'].includes(parsed.amplifyConnectionPhase))
+    throw new Error('production Amplify phase must be detached or connected');
+  if (parsed.githubOwner !== 'musenmai-08' || parsed.githubRepository !== 'oshi-schedule')
+    throw new Error('production GitHub repository identity is not approved');
+  if (parsed.workerScheduleEnabled !== true)
+    throw new Error('production workerScheduleEnabled must be true');
   return parsed;
 };
 
 export const buildCdkArguments = (operation, environment, context) => {
   if (!['synth', 'diff', 'deploy'].includes(operation))
     throw new Error('operation must be synth, diff, or deploy');
+  if (environment !== 'production') throw new Error('production is the only deployed environment');
   const values = {
     ...context,
     environment,
     runtimeArchitecture: 'serverless',
-    serverlessStagingMode: environment === 'staging' ? 'preview' : 'cutover',
     backupRetentionDays: 7,
     deployReady: true,
     bootstrapOnly: false,
-    applicationActivated: true,
-    ...(environment === 'production' ? { confirmProduction: 'DEPLOY_PRODUCTION' } : {}),
+    confirmProduction: 'DEPLOY_PRODUCTION',
   };
   return [
     'aws:cdk',
     operation,
-    environment === 'staging' ? 'oshi-schedule-staging-serverless' : 'oshi-schedule-production',
+    'oshi-schedule-production',
     ...Object.entries(values).flatMap(([key, value]) => ['-c', `${key}=${String(value)}`]),
     ...(operation === 'deploy' ? ['--require-approval', 'never'] : []),
   ];

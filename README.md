@@ -133,9 +133,11 @@ pnpm exec prisma migrate deploy
 
 local serverではSIGTERM受信時、APIは新規受付停止、処理中request待機、Prisma disconnectの順で終了します。Lambdaではhandler外のPrisma clientをwarm invocation間で再利用し、invocationごとにdisconnectしません。
 
-## AWS staging準備
+## 本番運用
 
-`infra/`はTypeScript AWS CDKです。通常の`synth`は課金やAWS変更を行わず、domain未設定でも検査できます。
+クラウドで運用する環境はproductionのみです。ローカルではローカルDBとFake認証または開発用資格情報を使用します。[正式な本番デプロイ手順](docs/operations/deployment.md)と[本番運用状況](docs/operations/production-handoff.md)を参照してください。
+
+`infra/` のCDK定義は以下のコマンドで検証できます。
 
 ```bash
 pnpm --filter @oshi-schedule/infra typecheck
@@ -143,10 +145,6 @@ pnpm --filter @oshi-schedule/infra test
 pnpm --filter @oshi-schedule/infra synth
 pnpm validate:yaml -- docs/api/openapi.yaml amplify.yml .github/workflows/*.yml
 ```
-
-実`cdk deploy`はこのREADMEから直接開始せず、[production公開チェックリスト](docs/operations/production-release-checklist.md)と[serverless低コスト設計](docs/architecture/production-serverless-low-cost.md)に従ってください。API edgeはHTTP API + Lambda、同期要求はSQS + Worker Lambda、定期同期はScheduler + Worker Lambdaです。application DBはSupabase Postgresの非公開`app` schemaを使います。
-
-GitHubのdefault branchを`main`にし、`staging`/`production`/`production-backup` Environmentを作成して、mainのCI validate/E2Eを成功させてください。DB migrationはprotected deploy workflowだけ、日次backupはOIDC roleを使う専用workflowだけが実行します。runtime用Supavisor URLとmigration用direct/session URLは別Secretです。
 
 ## 構成
 
@@ -161,15 +159,15 @@ prisma          schema、完全な初期migration、seed
 docs            日本語の要件・設計書
 e2e             Playwrightシナリオ
 infra           AWS CDK stack、environment validation、assertion test
-scripts         YAML検証、serverless deploy context、legacy staging運用
+scripts         YAML検証、本番serverless deploy context
 .github/workflows  CI、gated serverless deploy、日次backup
 ```
 
-設計の入口は [プロダクト要件](docs/requirements/product-requirements.md)、[システム概要](docs/architecture/system-overview.md)、[同期設計](docs/architecture/synchronization.md)、[API仕様](docs/api/api-specification.md)、[セキュリティ方針](docs/security/security-policy.md) です。AWS運用は[デプロイ構成](docs/architecture/deployment-architecture.md)、[staging構築](docs/operations/staging-setup.md)、[GitHub Actions](docs/operations/github-actions.md)を参照してください。
+設計の入口は [プロダクト要件](docs/requirements/product-requirements.md)、[システム概要](docs/architecture/system-overview.md)、[同期設計](docs/architecture/synchronization.md)、[API仕様](docs/api/api-specification.md)、[セキュリティ方針](docs/security/security-policy.md) です。AWS運用は[デプロイ構成](docs/architecture/deployment-architecture.md)、[GitHub Actions](docs/operations/github-actions.md)を参照してください。
 
 ## 本番前の注意
 
-Fake認証と既知の開発用暗号鍵は `production` で起動できません。実Google/Supabase/YouTube/Calendar接続と定期・要求時同期はlegacy stagingで受入済みですが、serverless staging previewではOAuth、同期、backup restoreを再受入します。production用の別project/credential、OAuth公開審査、Free planのpause、日次backup、鍵ローテーション、負荷・クォータを本番移行時に確認してください。`/terms` と `/privacy` は正式文面であり、制度・運用変更時には内容を更新し専門家の確認を受けます。第三者向けYouTube Data APIだけでプレミア公開を確定できない項目は、誤推測せず「種別未確定」として扱います。
+Fake認証と既知の開発用暗号鍵は `production` で起動できません。本番の実接続、同期、日次バックアップは本番運用手順に従って検証してください。`/terms` と `/privacy` は正式文面であり、制度・運用変更時には内容を更新し専門家の確認を受けます。第三者向けYouTube Data APIだけでプレミア公開を確定できない項目は、誤推測せず「種別未確定」として扱います。
 
 Webのproduction buildでは、server-side callbackの正規originとなる`WEB_ORIGIN`にWebのHTTPS originを設定し、`NEXT_PUBLIC_API_URL`、`NEXT_PUBLIC_DEMO_MODE=false`、`NEXT_PUBLIC_SUPABASE_URL`、`NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY`も明示してください。`NEXT_PUBLIC_*` はブラウザーへ公開されるため、service role key、OAuth client secret、暗号鍵などの秘密値を設定してはいけません。
 

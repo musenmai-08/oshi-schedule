@@ -1,6 +1,7 @@
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { build } from 'esbuild';
+import { ok } from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { readFile, rename } from 'node:fs/promises';
 import { resolve } from 'node:path';
@@ -23,11 +24,6 @@ const config: DeploymentConfig = {
   region: 'ap-northeast-1',
   deployReady: false,
   bootstrapOnly: false,
-  runtimeArchitecture: 'serverless',
-  serverlessStagingMode: 'cutover',
-  apiDesiredCount: 0,
-  syncPipeDesiredState: 'STOPPED',
-  applicationActivated: false,
   hostedZoneId: 'Z00000000000000000000',
   hostedZoneName: 'oshi-schedule.com',
   webDomainName: 'oshi-schedule.com',
@@ -48,16 +44,6 @@ const config: DeploymentConfig = {
   githubOwner: 'musenmai-08',
   githubRepository: 'oshi-schedule',
   amplifyConnectionPhase: 'connected',
-  imageTag: 'bootstrap-retained-only',
-  apiCpu: 256,
-  apiMemoryMiB: 512,
-  workerCpu: 256,
-  workerMemoryMiB: 512,
-  rdsInstanceType: 'unused',
-  rdsAllocatedStorageGiB: 0,
-  rdsBackupRetentionDays: 0,
-  rdsMultiAz: false,
-  rdsDeletionProtection: false,
   workerScheduleEnabled: true,
 };
 
@@ -85,16 +71,6 @@ const renderProductionPhase = (amplifyConnectionPhase: 'detached' | 'connected')
   productionPhaseTemplates.set(amplifyConnectionPhase, template);
   return template;
 };
-
-let stagingPreviewTemplate: Template | undefined;
-const renderStagingPreview = () =>
-  (stagingPreviewTemplate ??= renderStack('serverless-staging-preview', {
-    ...config,
-    environmentName: 'staging',
-    serverlessStagingMode: 'preview',
-    amplifyConnectionPhase: 'manual',
-    workerScheduleEnabled: false,
-  }));
 
 describe('ServerlessOshiScheduleStack', () => {
   it('alarms on missing scheduled completions and scheduler DLQ messages', () => {
@@ -136,14 +112,342 @@ describe('ServerlessOshiScheduleStack', () => {
       MetricName: 'ApproximateNumberOfMessagesVisible',
       Threshold: 1,
     });
-    expect(
-      Object.values(renderStagingPreview().findResources('AWS::CloudWatch::Alarm')).some(
-        (resource) =>
-          (resource as { Properties?: { TreatMissingData?: string } }).Properties
-            ?.TreatMissingData === 'breaching',
-      ),
-    ).toBe(false);
   }, 20_000);
+  it('monitors exactly three completed readiness periods and notifies on alarm and recovery', () => {
+    const template = render();
+    const alerts = { Ref: 'Alerts91F83244' };
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      AlarmName: 'oshi-schedule-production-readiness',
+      Namespace: 'oshi-schedule-production/Monitoring',
+      MetricName: 'ReadinessCheckFailed',
+      Period: 300,
+      Statistic: 'Maximum',
+      ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+      Threshold: 1,
+      DatapointsToAlarm: 2,
+      EvaluationPeriods: 3,
+      EvaluationWindow: { WallClockWindow: { Timezone: 'UTC' } },
+      TreatMissingData: 'breaching',
+      AlarmActions: [alerts],
+      OKActions: [alerts],
+    });
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'oshi-schedule-production-readiness-probe',
+      Handler: 'readiness.handler',
+      Environment: {
+        Variables: Match.exact({
+          READY_URL: 'https://api.oshi-schedule.com/ready',
+          METRIC_NAMESPACE: 'oshi-schedule-production/Monitoring',
+          METRIC_NAME: 'ReadinessCheckFailed',
+        }),
+      },
+      VpcConfig: Match.absent(),
+    });
+    template.hasResourceProperties('AWS::Scheduler::Schedule', {
+      Name: 'oshi-schedule-production-readiness-every-five-minutes',
+      ScheduleExpression: 'cron(0/5 * * * ? *)',
+      State: 'ENABLED',
+      FlexibleTimeWindow: { Mode: 'OFF' },
+      Target: Match.objectLike({
+        Arn: { 'Fn::GetAtt': [Match.stringLikeRegexp('^ReadinessProbe'), 'Arn'] },
+        Input: '{"scheduledTime":"<aws.scheduler.scheduled-time>"}',
+        RetryPolicy: { MaximumEventAgeInSeconds: 60, MaximumRetryAttempts: 0 },
+      }),
+    });
+  }, 20_000);
+
+  it('pages for new dead letters while reporting the retained legacy queue daily', () => {
+    const template = render();
+    const [legacyEntry] = Object.entries(
+      template.findResources('AWS::SQS::Queue', {
+        Properties: { QueueName: 'oshi-schedule-production-sync-jobs-dlq' },
+      }),
+    );
+    ok(legacyEntry);
+    const [legacyId, legacy] = legacyEntry;
+    expect(legacyId).toMatch(/^SyncJobDeadLetterQueue/);
+    expect(legacy.DeletionPolicy).toBe('Retain');
+    expect(legacy.Properties.MessageRetentionPeriod).toBe(1209600);
+
+    const [activeId] = Object.keys(
+      template.findResources('AWS::SQS::Queue', {
+        Properties: { QueueName: 'oshi-schedule-production-sync-failures-dlq' },
+      }),
+    );
+    template.hasResourceProperties('AWS::SQS::Queue', {
+      QueueName: 'oshi-schedule-production-sync-jobs',
+      RedrivePolicy: {
+        deadLetterTargetArn: { 'Fn::GetAtt': [activeId, 'Arn'] },
+        maxReceiveCount: 3,
+      },
+    });
+    const [dlqAlarmId] = Object.keys(
+      template.findResources('AWS::CloudWatch::Alarm', {
+        Properties: {
+          Namespace: 'AWS/SQS',
+          MetricName: 'ApproximateNumberOfMessagesVisible',
+          Dimensions: [{ Name: 'QueueName', Value: { 'Fn::GetAtt': [activeId, 'QueueName'] } }],
+          Threshold: 1,
+          Period: 60,
+          AlarmActions: [{ Ref: 'Alerts91F83244' }],
+          OKActions: [{ Ref: 'Alerts91F83244' }],
+        },
+      }),
+    );
+    expect(dlqAlarmId).toMatch(/^NewSyncDlqAlarm/);
+    expect(
+      template.findResources('AWS::CloudWatch::Alarm', {
+        Properties: {
+          Dimensions: [{ Name: 'QueueName', Value: { 'Fn::GetAtt': [legacyId, 'QueueName'] } }],
+        },
+      }),
+    ).toEqual({});
+
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'oshi-schedule-production-monitoring-notifier',
+      Handler: 'notifications.handler',
+      Environment: {
+        Variables: {
+          ALERTS_TOPIC_ARN: { Ref: 'Alerts91F83244' },
+          LEGACY_SYNC_DLQ_URL: { Ref: legacyId },
+          CRITICAL_ALARM_NAMES: {
+            'Fn::Join': [
+              ',',
+              Match.arrayWith([
+                { Ref: Match.stringLikeRegexp('^ReadinessAlarm') },
+                { Ref: dlqAlarmId },
+              ]),
+            ],
+          },
+        },
+      },
+    });
+    for (const [name, expression, kind] of [
+      ['hourly-alarm-reminder', 'rate(1 hour)', 'alarm-reminder'],
+      ['daily-legacy-sync-dlq', 'cron(0 0 * * ? *)', 'legacy-dlq'],
+    ]) {
+      template.hasResourceProperties('AWS::Scheduler::Schedule', {
+        Name: `oshi-schedule-production-${name}`,
+        ScheduleExpression: expression,
+        Target: Match.objectLike({
+          Arn: { 'Fn::GetAtt': [Match.stringLikeRegexp('^MonitoringNotifier'), 'Arn'] },
+          Input: JSON.stringify({ kind }),
+        }),
+      });
+    }
+    const notifierPolicies = Object.values(
+      template.findResources('AWS::IAM::Policy', {
+        Properties: { Roles: [{ Ref: Match.stringLikeRegexp('^MonitoringNotifierServiceRole') }] },
+      }),
+    );
+    expect(notifierPolicies).toHaveLength(1);
+    const [notifierPolicy] = notifierPolicies;
+    ok(notifierPolicy);
+    const statements = notifierPolicy.Properties.PolicyDocument.Statement as Array<{
+      Action: string;
+      Resource: unknown;
+    }>;
+    expect(statements.map(({ Action }) => Action).sort()).toEqual([
+      'cloudwatch:DescribeAlarms',
+      'cloudwatch:PutMetricData',
+      's3:GetObject',
+      's3:ListBucket',
+      'sns:Publish',
+      'sqs:GetQueueAttributes',
+    ]);
+    expect(statements.find(({ Action }) => Action === 'sqs:GetQueueAttributes')?.Resource).toEqual({
+      'Fn::GetAtt': [legacyId, 'Arn'],
+    });
+  }, 20_000);
+
+  it('audits all backup generations in the notifier with read-only manifest permissions', () => {
+    const template = render();
+    const [bucketId] = Object.keys(template.findResources('AWS::S3::Bucket'));
+    const namespace = 'oshi-schedule-production/BackupAudit';
+    const actions = [{ Ref: 'Alerts91F83244' }];
+    template.hasResourceProperties('AWS::Scheduler::Schedule', {
+      Name: 'oshi-schedule-production-hourly-backup-audit',
+      ScheduleExpression: 'cron(55 * * * ? *)',
+      State: 'ENABLED',
+      Target: Match.objectLike({
+        Arn: { 'Fn::GetAtt': [Match.stringLikeRegexp('^MonitoringNotifier'), 'Arn'] },
+        Input: '{"kind":"backup-audit","scheduledTime":"<aws.scheduler.scheduled-time>"}',
+      }),
+    });
+    for (const [metric, threshold, missing] of [
+      ['BackupUrgentData', 1, 'ignore'],
+      ['BackupComplianceViolation', 1, 'ignore'],
+      ['BackupIntegrityOrFreshnessFailed', 1, 'ignore'],
+      ['BackupAuditUnknown', 1, 'breaching'],
+    ]) {
+      template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        Namespace: namespace,
+        MetricName: metric,
+        Threshold: threshold,
+        Period: 3600,
+        EvaluationPeriods: 1,
+        EvaluationWindow: { WallClockWindow: { Timezone: 'UTC' } },
+        TreatMissingData: missing,
+        AlarmActions: actions,
+        OKActions: actions,
+      });
+    }
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'oshi-schedule-production-monitoring-notifier',
+      Environment: {
+        Variables: {
+          BACKUP_AUDIT_BUCKET: { Ref: bucketId },
+          BACKUP_AUDIT_NAMESPACE: namespace,
+          CRITICAL_ALARM_NAMES: {
+            'Fn::Join': [
+              ',',
+              Match.arrayWith([
+                { Ref: Match.stringLikeRegexp('^BackupAuditUrgentAlarm') },
+                { Ref: Match.stringLikeRegexp('^BackupAuditComplianceAlarm') },
+                { Ref: Match.stringLikeRegexp('^BackupAuditIntegrityOrFreshnessAlarm') },
+                { Ref: Match.stringLikeRegexp('^BackupAuditUnknownAlarm') },
+              ]),
+            ],
+          },
+        },
+      },
+    });
+    template.hasResourceProperties('AWS::IAM::Policy', {
+      Roles: [{ Ref: Match.stringLikeRegexp('^MonitoringNotifierServiceRole') }],
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          {
+            Action: 's3:ListBucket',
+            Effect: 'Allow',
+            Condition: { StringEquals: { 's3:prefix': 'database/' } },
+            Resource: { 'Fn::GetAtt': [bucketId, 'Arn'] },
+          },
+          {
+            Action: 's3:GetObject',
+            Effect: 'Allow',
+            Resource: {
+              'Fn::Join': [
+                '',
+                [{ 'Fn::GetAtt': [bucketId, 'Arn'] }, '/database/*.migrations.json'],
+              ],
+            },
+          },
+          {
+            Action: 'cloudwatch:PutMetricData',
+            Effect: 'Allow',
+            Condition: { StringEquals: { 'cloudwatch:namespace': namespace } },
+            Resource: '*',
+          },
+        ]),
+      },
+    });
+  }, 20_000);
+
+  it('audits retention hourly with an isolated Lambda and one read-only secret', () => {
+    const template = render();
+    const secretName = 'oshi-schedule-production/app/database-retention-audit-url';
+    const namespace = 'oshi-schedule-production/RetentionAudit';
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'oshi-schedule-production-retention-audit',
+      VpcConfig: Match.absent(),
+      Environment: {
+        Variables: Match.exact({ DB_SECRET_NAME: secretName, METRIC_NAMESPACE: namespace }),
+      },
+    });
+    template.hasResourceProperties('AWS::Scheduler::Schedule', {
+      Name: 'oshi-schedule-production-retention-audit-hourly',
+      ScheduleExpression: 'cron(55 * * * ? *)',
+      State: 'ENABLED',
+      FlexibleTimeWindow: { Mode: 'OFF' },
+      Target: Match.objectLike({
+        Arn: { 'Fn::GetAtt': [Match.stringLikeRegexp('^RetentionAuditFunction'), 'Arn'] },
+        Input: '{"scheduledTime":"<aws.scheduler.scheduled-time>"}',
+      }),
+    });
+    template.hasResourceProperties('AWS::IAM::Policy', {
+      Roles: [{ Ref: Match.stringLikeRegexp('^RetentionAuditFunctionServiceRole') }],
+      PolicyDocument: {
+        Statement: Match.arrayWith([
+          Match.objectLike({
+            Action: Match.arrayWith(['secretsmanager:GetSecretValue']),
+            Resource: {
+              'Fn::Join': [
+                '',
+                [
+                  'arn:',
+                  { Ref: 'AWS::Partition' },
+                  `:secretsmanager:ap-northeast-1:${account}:secret:${secretName}-??????`,
+                ],
+              ],
+            },
+            Condition: {
+              'ForAnyValue:StringEquals': { 'secretsmanager:VersionStage': ['AWSCURRENT'] },
+            },
+          }),
+          {
+            Action: 'cloudwatch:PutMetricData',
+            Condition: { StringEquals: { 'cloudwatch:namespace': namespace } },
+            Effect: 'Allow',
+            Resource: '*',
+          },
+        ]),
+      },
+    });
+  }, 20_000);
+
+  it('alerts on retention findings or a stopped audit and repeats urgent, compliance and unknown', () => {
+    const template = render();
+    const notification = [{ Ref: 'Alerts91F83244' }];
+    const shared = {
+      Namespace: 'oshi-schedule-production/RetentionAudit',
+      Statistic: 'Maximum',
+      ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+      Period: 3600,
+      EvaluationPeriods: 1,
+      EvaluationWindow: { WallClockWindow: { Timezone: 'UTC' } },
+      AlarmActions: notification,
+      OKActions: notification,
+    };
+    for (const [name, value] of [
+      ['warning', 1],
+      ['urgent', 2],
+      ['compliance', 3],
+    ]) {
+      template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+        ...shared,
+        AlarmName: `oshi-schedule-production-retention-audit-${name}`,
+        MetricName: 'RetentionAgeSeverity',
+        Threshold: value,
+        TreatMissingData: 'ignore',
+      });
+    }
+    const unknownName = 'oshi-schedule-production-retention-audit-unknown';
+    template.hasResourceProperties('AWS::CloudWatch::Alarm', {
+      ...shared,
+      AlarmName: unknownName,
+      MetricName: 'RetentionAuditFailed',
+      Threshold: 1,
+      TreatMissingData: 'breaching',
+    });
+    template.hasResourceProperties('AWS::Lambda::Function', {
+      FunctionName: 'oshi-schedule-production-monitoring-notifier',
+      Environment: {
+        Variables: {
+          CRITICAL_ALARM_NAMES: {
+            'Fn::Join': [
+              ',',
+              Match.arrayWith([
+                { Ref: Match.stringLikeRegexp('^RetentionAuditUrgentAlarm') },
+                { Ref: Match.stringLikeRegexp('^RetentionAuditComplianceAlarm') },
+                { Ref: Match.stringLikeRegexp('^RetentionAuditUnknownAlarm') },
+              ]),
+            ],
+          },
+        },
+      },
+    });
+  }, 20_000);
+
   it('supplies Node createRequire to ESM Lambda bundles with CommonJS dependencies', () => {
     expect(lambdaBundling.format).toBeDefined();
     expect(lambdaBundling.banner).toContain('createRequire');
@@ -247,9 +551,9 @@ describe('ServerlessOshiScheduleStack', () => {
       'AWS::Pipes::Pipe',
     ])
       template.resourceCountIs(type, 0);
-    template.resourceCountIs('AWS::Lambda::Function', 2);
+    template.resourceCountIs('AWS::Lambda::Function', 5);
     template.resourceCountIs('AWS::Lambda::EventSourceMapping', 1);
-    template.resourceCountIs('AWS::Scheduler::Schedule', 1);
+    template.resourceCountIs('AWS::Scheduler::Schedule', 6);
   }, 30_000);
 
   it('keeps account-wide Lambda concurrency unreserved and bounds worker delivery through SQS', () => {
@@ -334,18 +638,6 @@ describe('ServerlessOshiScheduleStack', () => {
     expect(backupPolicy).not.toContain('s3:DeleteObject');
   });
 
-  it('uses the staging repository’s immutable-ID OIDC subject only for the staging backup role', () => {
-    const roles = Object.values(renderStagingPreview().findResources('AWS::IAM::Role')) as Array<{
-      Properties?: unknown;
-    }>;
-    const backupRole = roles
-      .map((role) => JSON.stringify(role.Properties))
-      .find((role) => role.includes('staging-backup'));
-    expect(backupRole).toContain(
-      'repo:musenmai-08@165903509/oshi-schedule@1308836728:environment:staging-backup',
-    );
-  }, 15_000);
-
   it('pins every production GitHub role to an immutable repository-ID environment subject', () => {
     const roleText = Object.values(render().findResources('AWS::IAM::Role'))
       .map((role) => JSON.stringify(role))
@@ -395,15 +687,11 @@ describe('ServerlessOshiScheduleStack', () => {
     expect(domain.DependsOn?.some((value) => value.includes('AmplifyBranch'))).toBe(true);
   }, 30_000);
 
-  it('destroys an empty staging-preview backup bucket on rollback but retains production backups', () => {
+  it('retains production backups', () => {
     const productionBucket = Object.values(render().findResources('AWS::S3::Bucket'))[0] as {
       DeletionPolicy?: string;
     };
-    const previewBucket = Object.values(
-      renderStagingPreview().findResources('AWS::S3::Bucket'),
-    )[0] as { DeletionPolicy?: string };
     expect(productionBucket?.DeletionPolicy).toBe('Retain');
-    expect(previewBucket?.DeletionPolicy).toBe('Delete');
   }, 15_000);
 
   it('uses Lambda-native runtime limits and keeps the legacy image only as a retained repository', () => {
@@ -450,15 +738,5 @@ describe('ServerlessOshiScheduleStack', () => {
 
     expect(environmentNames('oshi-schedule-production-api')).toContain('SYNC_JOB_QUEUE_URL');
     expect(environmentNames('oshi-schedule-production-worker')).not.toContain('SYNC_JOB_QUEUE_URL');
-  }, 15_000);
-
-  it('keeps the existing staging domain, Amplify app, and ECR rollback assets isolated', () => {
-    const template = renderStagingPreview();
-    template.resourceCountIs('AWS::Amplify::App', 0);
-    template.resourceCountIs('AWS::ECR::Repository', 0);
-    template.resourceCountIs('AWS::ApiGatewayV2::DomainName', 0);
-    template.hasResourceProperties('AWS::Lambda::Function', {
-      FunctionName: 'oshi-schedule-staging-serverless-api',
-    });
   }, 15_000);
 });

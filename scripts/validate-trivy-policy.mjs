@@ -3,50 +3,13 @@ import { readFile } from 'node:fs/promises';
 import process from 'node:process';
 
 const productionIgnoreFile = '.trivyignore';
-const stagingIgnoreFile = '.trivyignore.staging';
-const approvedStagingOnlyTrivyEntries = new Map();
-
-const parseEntries = (source) =>
-  new Map(
-    source
-      .split(/\r?\n/)
-      .map((line) => /^(CVE-\d{4}-\d{4,})\s+exp:(\d{4}-\d{2}-\d{2})$/.exec(line.trim()))
-      .filter(Boolean)
-      .map((match) => [match[1], match[2]]),
-  );
-
-const [productionSource, stagingSource, ciWorkflow, productionWorkflow] = await Promise.all([
+const [productionSource, ciWorkflow, productionWorkflow] = await Promise.all([
   readFile(productionIgnoreFile, 'utf8'),
-  readFile(stagingIgnoreFile, 'utf8'),
   readFile('.github/workflows/ci.yml', 'utf8'),
   readFile('.github/workflows/deploy-production.yml', 'utf8'),
 ]);
 
-const productionEntries = parseEntries(productionSource);
-const stagingEntries = parseEntries(stagingSource);
 const errors = [];
-
-for (const [id, expiration] of productionEntries) {
-  if (stagingEntries.get(id) !== expiration) {
-    errors.push(`${stagingIgnoreFile} must contain production entry ${id} with exp:${expiration}`);
-  }
-}
-
-const stagingOnlyEntries = new Map(
-  [...stagingEntries].filter(([id]) => !productionEntries.has(id)),
-);
-
-for (const [id, expiration] of approvedStagingOnlyTrivyEntries) {
-  if (stagingOnlyEntries.get(id) !== expiration) {
-    errors.push(`${stagingIgnoreFile} must contain staging-only ${id} with exp:${expiration}`);
-  }
-}
-
-for (const id of stagingOnlyEntries.keys()) {
-  if (!approvedStagingOnlyTrivyEntries.has(id)) {
-    errors.push(`${stagingIgnoreFile} contains unapproved staging-only exception ${id}`);
-  }
-}
 
 if (
   productionSource.includes('CVE-2026-54874') ||
@@ -84,6 +47,4 @@ if (errors.length > 0) {
   process.exit(1);
 }
 
-console.log(
-  `Trivy policy isolation valid: ${productionEntries.size} production exceptions and ${stagingOnlyEntries.size} additional staging-only Trivy exceptions`,
-);
+console.log('Production Trivy policy valid');

@@ -14,7 +14,6 @@ import * as apigatewayv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import * as integrations from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as budgets from 'aws-cdk-lib/aws-budgets';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
-import * as cloudwatchActions from 'aws-cdk-lib/aws-cloudwatch-actions';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as iam from 'aws-cdk-lib/aws-iam';
@@ -28,7 +27,6 @@ import * as s3 from 'aws-cdk-lib/aws-s3';
 import * as scheduler from 'aws-cdk-lib/aws-scheduler';
 import * as schedulerTargets from 'aws-cdk-lib/aws-scheduler-targets';
 import * as sns from 'aws-cdk-lib/aws-sns';
-import * as subscriptions from 'aws-cdk-lib/aws-sns-subscriptions';
 import * as sqs from 'aws-cdk-lib/aws-sqs';
 import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -39,6 +37,8 @@ import {
   githubEnvironmentSubject,
   type DeploymentConfig,
 } from './config.js';
+import { addProductionMonitoring } from './production-monitoring.js';
+import { addRetentionAudit } from './retention-audit.js';
 
 interface ServerlessStackProps extends StackProps {
   config: DeploymentConfig;
@@ -109,13 +109,9 @@ export class ServerlessOshiScheduleStack extends Stack {
     super(scope, id, props);
 
     const { config } = props;
-    const prefix = `oshi-schedule-${config.environmentName}`;
-    const isProduction = config.environmentName === 'production';
-    const isStagingPreview =
-      config.environmentName === 'staging' && config.serverlessStagingMode === 'preview';
-    const resourcePrefix = isStagingPreview ? `${prefix}-serverless` : prefix;
-    const removalPolicy = isProduction ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY;
-    const logRetention = isProduction ? logs.RetentionDays.ONE_MONTH : logs.RetentionDays.TWO_WEEKS;
+    const resourcePrefix = `oshi-schedule-${config.environmentName}`;
+    const removalPolicy = RemovalPolicy.RETAIN;
+    const logRetention = logs.RetentionDays.ONE_MONTH;
     const repositoryRoot = findRepositoryFile('package.json').replace(/\/package\.json$/, '');
     const webOrigin = config.webDomainName
       ? `https://${config.webDomainName}`
@@ -139,71 +135,67 @@ export class ServerlessOshiScheduleStack extends Stack {
     // These production roles are deliberately created during bootstrap. GitHub
     // environments are separate approval boundaries, and every trust subject is
     // pinned to the immutable owner/repository IDs rather than renameable names.
-    if (isProduction) {
-      const githubPrincipal = (environment: string) =>
-        new iam.WebIdentityPrincipal(githubProviderArn, {
-          StringEquals: {
-            'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
-            'token.actions.githubusercontent.com:sub': githubEnvironmentSubject(environment),
-          },
-        });
-      const deployRole = new iam.Role(this, 'ProductionDeployRole', {
-        roleName: `${resourcePrefix}-github-infra-deploy`,
-        assumedBy: githubPrincipal('production-infra'),
-        maxSessionDuration: Duration.hours(1),
+    const githubPrincipal = (environment: string) =>
+      new iam.WebIdentityPrincipal(githubProviderArn, {
+        StringEquals: {
+          'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
+          'token.actions.githubusercontent.com:sub': githubEnvironmentSubject(environment),
+        },
       });
-      deployRole.addToPolicy(
-        new iam.PolicyStatement({
-          actions: ['sts:AssumeRole'],
-          resources: ['deploy', 'file-publishing', 'image-publishing', 'lookup'].map(
-            (qualifier) =>
-              `arn:aws:iam::${config.account ?? this.account}:role/cdk-hnb659fds-${qualifier}-role-${config.account ?? this.account}-${config.region}`,
-          ),
-        }),
-      );
-      deployRole.addToPolicy(
-        new iam.PolicyStatement({
-          actions: [
-            'amplify:GetApp',
-            'amplify:ListApps',
-            'amplify:ListBranches',
-            'amplify:ListDomainAssociations',
-          ],
-          resources: ['*'],
-        }),
-      );
+    const deployRole = new iam.Role(this, 'ProductionDeployRole', {
+      roleName: `${resourcePrefix}-github-infra-deploy`,
+      assumedBy: githubPrincipal('production-infra'),
+      maxSessionDuration: Duration.hours(1),
+    });
+    deployRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['sts:AssumeRole'],
+        resources: ['deploy', 'file-publishing', 'image-publishing', 'lookup'].map(
+          (qualifier) =>
+            `arn:aws:iam::${config.account ?? this.account}:role/cdk-hnb659fds-${qualifier}-role-${config.account ?? this.account}-${config.region}`,
+        ),
+      }),
+    );
+    deployRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: [
+          'amplify:GetApp',
+          'amplify:ListApps',
+          'amplify:ListBranches',
+          'amplify:ListDomainAssociations',
+        ],
+        resources: ['*'],
+      }),
+    );
 
-      const migrationRole = new iam.Role(this, 'ProductionMigrationRole', {
-        roleName: `${resourcePrefix}-github-database-migration`,
-        assumedBy: githubPrincipal('production-migration'),
-        maxSessionDuration: Duration.hours(1),
-      });
-      migrationRole.addToPolicy(
-        new iam.PolicyStatement({
-          actions: ['secretsmanager:GetSecretValue'],
-          resources: [
-            `arn:aws:secretsmanager:${config.region}:${config.account ?? this.account}:secret:${prefix}/app/database-migration-url-*`,
-          ],
-        }),
-      );
-      new CfnOutput(this, 'ProductionDeployRoleArn', { value: deployRole.roleArn });
-      new CfnOutput(this, 'ProductionMigrationRoleArn', { value: migrationRole.roleArn });
-    }
+    const migrationRole = new iam.Role(this, 'ProductionMigrationRole', {
+      roleName: `${resourcePrefix}-github-database-migration`,
+      assumedBy: githubPrincipal('production-migration'),
+      maxSessionDuration: Duration.hours(1),
+    });
+    migrationRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['secretsmanager:GetSecretValue'],
+        resources: [
+          `arn:aws:secretsmanager:${config.region}:${config.account ?? this.account}:secret:${resourcePrefix}/app/database-migration-url-*`,
+        ],
+      }),
+    );
+    new CfnOutput(this, 'ProductionDeployRoleArn', { value: deployRole.roleArn });
+    new CfnOutput(this, 'ProductionMigrationRoleArn', { value: migrationRole.roleArn });
 
     // Retain the bootstrap repository under the same logical ID. Lambda no longer
     // consumes it, but removing it requires a separate, explicit cleanup approval.
-    const repository = isStagingPreview
-      ? undefined
-      : new ecr.Repository(this, 'Repository', {
-          repositoryName: resourcePrefix,
-          imageScanOnPush: true,
-          imageTagMutability: ecr.TagMutability.IMMUTABLE,
-          lifecycleRules: [{ maxImageCount: isProduction ? 50 : 20 }],
-          removalPolicy: RemovalPolicy.RETAIN,
-          emptyOnDelete: false,
-        });
+    const repository = new ecr.Repository(this, 'Repository', {
+      repositoryName: resourcePrefix,
+      imageScanOnPush: true,
+      imageTagMutability: ecr.TagMutability.IMMUTABLE,
+      lifecycleRules: [{ maxImageCount: 50 }],
+      removalPolicy: RemovalPolicy.RETAIN,
+      emptyOnDelete: false,
+    });
     new CfnOutput(this, 'EnvironmentName', { value: config.environmentName });
-    if (repository) new CfnOutput(this, 'EcrRepositoryUri', { value: repository.repositoryUri });
+    new CfnOutput(this, 'EcrRepositoryUri', { value: repository.repositoryUri });
     if (config.bootstrapOnly) return;
 
     const alerts = new sns.Topic(this, 'Alerts', {
@@ -211,23 +203,26 @@ export class ServerlessOshiScheduleStack extends Stack {
       displayName: `${resourcePrefix} operational alerts`,
     });
     if (config.alertEmail) {
-      if (isProduction) {
-        // The previous CDK EmailSubscription logical ID was left CREATE_COMPLETE
-        // after SNS removed the unconfirmed endpoint. Deliberately rotate only
-        // this production subscription resource so CloudFormation performs a
-        // managed DELETE/CREATE and sends a fresh confirmation message.
-        new sns.CfnSubscription(this, 'AlertsEmailSubscriptionV3', {
-          endpoint: config.alertEmail,
-          protocol: 'email',
-          topicArn: alerts.topicArn,
-        });
-      } else {
-        alerts.addSubscription(new subscriptions.EmailSubscription(config.alertEmail));
-      }
+      // The previous CDK EmailSubscription logical ID was left CREATE_COMPLETE
+      // after SNS removed the unconfirmed endpoint. Deliberately rotate only
+      // this production subscription resource so CloudFormation performs a
+      // managed DELETE/CREATE and sends a fresh confirmation message.
+      new sns.CfnSubscription(this, 'AlertsEmailSubscriptionV3', {
+        endpoint: config.alertEmail,
+        protocol: 'email',
+        topicArn: alerts.topicArn,
+      });
     }
 
-    const syncDlq = new sqs.Queue(this, 'SyncJobDeadLetterQueue', {
+    const legacySyncDlq = new sqs.Queue(this, 'SyncJobDeadLetterQueue', {
       queueName: `${resourcePrefix}-sync-jobs-dlq`,
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
+      retentionPeriod: Duration.days(14),
+      removalPolicy,
+    });
+    const syncDlq = new sqs.Queue(this, 'ActiveSyncDeadLetterQueue', {
+      queueName: `${resourcePrefix}-sync-failures-dlq`,
       encryption: sqs.QueueEncryption.SQS_MANAGED,
       enforceSSL: true,
       retentionPeriod: Duration.days(14),
@@ -262,15 +257,15 @@ export class ServerlessOshiScheduleStack extends Stack {
     const applicationSecretArns = applicationSecretArnDefinitions.map(
       (definition) =>
         config[definition.contextKey] ??
-        `arn:aws:secretsmanager:${config.region}:${config.account ?? '000000000000'}:secret:${prefix}/${definition.secretNameSuffix}-000000`,
+        `arn:aws:secretsmanager:${config.region}:${config.account ?? '000000000000'}:secret:${resourcePrefix}/${definition.secretNameSuffix}-000000`,
     );
     const databaseUrlSecretArn =
       config.databaseUrlSecretArn ??
-      `arn:aws:secretsmanager:${config.region}:${config.account ?? '000000000000'}:secret:${prefix}/app/database-runtime-url-000000`;
+      `arn:aws:secretsmanager:${config.region}:${config.account ?? '000000000000'}:secret:${resourcePrefix}/app/database-runtime-url-000000`;
     const databaseMigrationUrlSecretArn =
       config.databaseMigrationUrlSecretArn ??
-      `arn:aws:secretsmanager:${config.region}:${config.account ?? '000000000000'}:secret:${prefix}/app/database-migration-url-000000`;
-    const allowedEmailsName = `/${prefix}/runtime/allowed-emails`;
+      `arn:aws:secretsmanager:${config.region}:${config.account ?? '000000000000'}:secret:${resourcePrefix}/app/database-migration-url-000000`;
+    const allowedEmailsName = `/${resourcePrefix}/runtime/allowed-emails`;
     const secretEnvironment = {
       DATABASE_URL_SECRET_ARN: databaseUrlSecretArn,
       GOOGLE_CLIENT_SECRET_SECRET_ARN: applicationSecretArns[1]!,
@@ -294,7 +289,7 @@ export class ServerlessOshiScheduleStack extends Stack {
       memorySize: 512,
       timeout: Duration.minutes(14),
       logGroup: new logs.LogGroup(this, 'WorkerLogGroup', {
-        logGroupName: `/oshi-schedule/${isStagingPreview ? 'staging-serverless' : config.environmentName}/worker`,
+        logGroupName: `/oshi-schedule/${config.environmentName}/worker`,
         retention: logRetention,
         removalPolicy,
       }),
@@ -320,7 +315,7 @@ export class ServerlessOshiScheduleStack extends Stack {
       memorySize: 512,
       timeout: Duration.seconds(29),
       logGroup: new logs.LogGroup(this, 'ApiLogGroup', {
-        logGroupName: `/oshi-schedule/${isStagingPreview ? 'staging-serverless' : config.environmentName}/api`,
+        logGroupName: `/oshi-schedule/${config.environmentName}/api`,
         retention: logRetention,
         removalPolicy,
       }),
@@ -427,16 +422,28 @@ export class ServerlessOshiScheduleStack extends Stack {
       metricName: 'StaleBroadcasts',
       metricValue: '$.broadcasts',
     });
-    const calendarCleanupFailureMetric = new logs.MetricFilter(this, 'CalendarCleanupFailureMetric', {
-      logGroup: workerFunction.logGroup,
-      filterPattern: logs.FilterPattern.stringValue('$.event', '=', 'calendar_retention_cleanup_failed'),
-      metricNamespace: `${resourcePrefix}/Compliance`,
-      metricName: 'CalendarCleanupFailures',
-      metricValue: '1',
-    });
+    const calendarCleanupFailureMetric = new logs.MetricFilter(
+      this,
+      'CalendarCleanupFailureMetric',
+      {
+        logGroup: workerFunction.logGroup,
+        filterPattern: logs.FilterPattern.stringValue(
+          '$.event',
+          '=',
+          'calendar_retention_cleanup_failed',
+        ),
+        metricNamespace: `${resourcePrefix}/Compliance`,
+        metricName: 'CalendarCleanupFailures',
+        metricValue: '1',
+      },
+    );
     const channelRefreshFailureMetric = new logs.MetricFilter(this, 'ChannelRefreshFailureMetric', {
       logGroup: workerFunction.logGroup,
-      filterPattern: logs.FilterPattern.stringValue('$.event', '=', 'youtube_channel_metadata_refresh_failed'),
+      filterPattern: logs.FilterPattern.stringValue(
+        '$.event',
+        '=',
+        'youtube_channel_metadata_refresh_failed',
+      ),
       metricNamespace: `${resourcePrefix}/Compliance`,
       metricName: 'ChannelRefreshFailures',
       metricValue: '1',
@@ -450,7 +457,6 @@ export class ServerlessOshiScheduleStack extends Stack {
     let apiDomain: apigatewayv2.DomainName | undefined;
     let hostedZone: route53.IHostedZone | undefined;
     if (
-      !isStagingPreview &&
       config.certificateArn &&
       config.apiDomainName &&
       config.hostedZoneId &&
@@ -521,15 +527,11 @@ export class ServerlessOshiScheduleStack extends Stack {
           abortIncompleteMultipartUploadAfter: Duration.days(1),
         },
       ],
-      // Preview rollback must not leave an empty named bucket that prevents the
-      // next CloudFormation create. Production backups remain retained.
       removalPolicy,
       autoDeleteObjects: false,
     });
 
-    const githubBackupSubject = isStagingPreview
-      ? 'repo:musenmai-08@165903509/oshi-schedule@1308836728:environment:staging-backup'
-      : githubEnvironmentSubject(`${config.environmentName}-backup`);
+    const githubBackupSubject = githubEnvironmentSubject('production-backup');
     const backupRole = new iam.Role(this, 'DatabaseBackupRole', {
       roleName: `${resourcePrefix}-database-backup`,
       assumedBy: new iam.WebIdentityPrincipal(githubProviderArn, {
@@ -556,144 +558,139 @@ export class ServerlessOshiScheduleStack extends Stack {
       }),
     );
 
-    if (!isStagingPreview) {
-      const amplifyBuildSpec = readFileSync(findRepositoryFile('amplify.yml'), 'utf8').trimEnd();
-      const amplifyApp = new amplify.CfnApp(this, 'AmplifyApp', {
-        name: `${resourcePrefix}-web`,
-        description: 'Next.js SSR web application',
-        platform: 'WEB_COMPUTE',
-        buildSpec: amplifyBuildSpec,
-        environmentVariables: [
-          { name: '_CUSTOM_IMAGE', value: 'amplify:al2023' },
-          { name: 'AMPLIFY_MONOREPO_APP_ROOT', value: 'apps/web' },
-          { name: 'WEB_ORIGIN', value: webOrigin },
-          {
-            name: 'NEXT_PUBLIC_API_URL',
-            value: config.apiDomainName ? `https://${config.apiDomainName}` : 'REQUIRED_AT_DEPLOY',
-          },
-          { name: 'NEXT_PUBLIC_DEMO_MODE', value: 'false' },
-          {
-            name: 'NEXT_PUBLIC_SUPABASE_URL',
-            value: config.nextPublicSupabaseUrl ?? 'REQUIRED_AT_DEPLOY',
-          },
-          {
-            name: 'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
-            value: config.nextPublicSupabasePublishableKey ?? 'REQUIRED_AT_DEPLOY',
-          },
-        ],
-      });
-      if (isProduction) {
-        const connectorRole = new iam.Role(this, 'ProductionAmplifyConnectorRole', {
-          roleName: `${resourcePrefix}-github-amplify-connect`,
-          assumedBy: new iam.WebIdentityPrincipal(githubProviderArn, {
-            StringEquals: {
-              'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
-              'token.actions.githubusercontent.com:sub':
-                githubEnvironmentSubject('production-amplify'),
+    const amplifyBuildSpec = readFileSync(findRepositoryFile('amplify.yml'), 'utf8').trimEnd();
+    const amplifyApp = new amplify.CfnApp(this, 'AmplifyApp', {
+      name: `${resourcePrefix}-web`,
+      description: 'Next.js SSR web application',
+      platform: 'WEB_COMPUTE',
+      buildSpec: amplifyBuildSpec,
+      environmentVariables: [
+        { name: '_CUSTOM_IMAGE', value: 'amplify:al2023' },
+        { name: 'AMPLIFY_MONOREPO_APP_ROOT', value: 'apps/web' },
+        { name: 'WEB_ORIGIN', value: webOrigin },
+        {
+          name: 'NEXT_PUBLIC_API_URL',
+          value: config.apiDomainName ? `https://${config.apiDomainName}` : 'REQUIRED_AT_DEPLOY',
+        },
+        { name: 'NEXT_PUBLIC_DEMO_MODE', value: 'false' },
+        {
+          name: 'NEXT_PUBLIC_SUPABASE_URL',
+          value: config.nextPublicSupabaseUrl ?? 'REQUIRED_AT_DEPLOY',
+        },
+        {
+          name: 'NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY',
+          value: config.nextPublicSupabasePublishableKey ?? 'REQUIRED_AT_DEPLOY',
+        },
+      ],
+    });
+    const connectorRole = new iam.Role(this, 'ProductionAmplifyConnectorRole', {
+      roleName: `${resourcePrefix}-github-amplify-connect`,
+      assumedBy: new iam.WebIdentityPrincipal(githubProviderArn, {
+        StringEquals: {
+          'token.actions.githubusercontent.com:aud': 'sts.amazonaws.com',
+          'token.actions.githubusercontent.com:sub': githubEnvironmentSubject('production-amplify'),
+        },
+      }),
+      maxSessionDuration: Duration.hours(1),
+    });
+    connectorRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['amplify:GetApp', 'amplify:UpdateApp'],
+        resources: [
+          Arn.format(
+            {
+              service: 'amplify',
+              resource: 'apps',
+              resourceName: amplifyApp.attrAppId,
+              arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
             },
-          }),
-          maxSessionDuration: Duration.hours(1),
-        });
-        connectorRole.addToPolicy(
-          new iam.PolicyStatement({
-            actions: ['amplify:GetApp', 'amplify:UpdateApp'],
-            resources: [
-              Arn.format(
-                {
-                  service: 'amplify',
-                  resource: 'apps',
-                  resourceName: amplifyApp.attrAppId,
-                  arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
-                },
-                this,
-              ),
-            ],
-          }),
-        );
-        // Amplify's authorization reference documents these list APIs against the App ARN, but
-        // the service evaluates their concrete list targets as child Branch/Domain ARNs.
-        // Keep both forms scoped to this App so the connector never gains account-wide listing.
-        connectorRole.addToPolicy(
-          new iam.PolicyStatement({
-            actions: ['amplify:ListBranches'],
-            resources: [
-              Arn.format(
-                {
-                  service: 'amplify',
-                  resource: 'apps',
-                  resourceName: amplifyApp.attrAppId,
-                  arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
-                },
-                this,
-              ),
-              Arn.format(
-                {
-                  service: 'amplify',
-                  resource: 'apps',
-                  resourceName: `${amplifyApp.attrAppId}/branches/*`,
-                  arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
-                },
-                this,
-              ),
-            ],
-          }),
-        );
-        connectorRole.addToPolicy(
-          new iam.PolicyStatement({
-            actions: ['amplify:ListDomainAssociations'],
-            resources: [
-              Arn.format(
-                {
-                  service: 'amplify',
-                  resource: 'apps',
-                  resourceName: amplifyApp.attrAppId,
-                  arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
-                },
-                this,
-              ),
-              Arn.format(
-                {
-                  service: 'amplify',
-                  resource: 'apps',
-                  resourceName: `${amplifyApp.attrAppId}/domains/*`,
-                  arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
-                },
-                this,
-              ),
-            ],
-          }),
-        );
-        new CfnOutput(this, 'AmplifyAppId', { value: amplifyApp.attrAppId });
-        new CfnOutput(this, 'ProductionAmplifyConnectorRoleArn', {
-          value: connectorRole.roleArn,
-        });
-      }
-      const createBranch = config.amplifyConnectionPhase !== 'detached';
-      const createDomain = ['manual', 'connected'].includes(config.amplifyConnectionPhase);
-      if (createBranch) {
-        const branch = new amplify.CfnBranch(this, 'AmplifyBranch', {
+            this,
+          ),
+        ],
+      }),
+    );
+    // Amplify's authorization reference documents these list APIs against the App ARN, but
+    // the service evaluates their concrete list targets as child Branch/Domain ARNs.
+    // Keep both forms scoped to this App so the connector never gains account-wide listing.
+    connectorRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['amplify:ListBranches'],
+        resources: [
+          Arn.format(
+            {
+              service: 'amplify',
+              resource: 'apps',
+              resourceName: amplifyApp.attrAppId,
+              arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
+            },
+            this,
+          ),
+          Arn.format(
+            {
+              service: 'amplify',
+              resource: 'apps',
+              resourceName: `${amplifyApp.attrAppId}/branches/*`,
+              arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
+            },
+            this,
+          ),
+        ],
+      }),
+    );
+    connectorRole.addToPolicy(
+      new iam.PolicyStatement({
+        actions: ['amplify:ListDomainAssociations'],
+        resources: [
+          Arn.format(
+            {
+              service: 'amplify',
+              resource: 'apps',
+              resourceName: amplifyApp.attrAppId,
+              arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
+            },
+            this,
+          ),
+          Arn.format(
+            {
+              service: 'amplify',
+              resource: 'apps',
+              resourceName: `${amplifyApp.attrAppId}/domains/*`,
+              arnFormat: ArnFormat.SLASH_RESOURCE_NAME,
+            },
+            this,
+          ),
+        ],
+      }),
+    );
+    new CfnOutput(this, 'AmplifyAppId', { value: amplifyApp.attrAppId });
+    new CfnOutput(this, 'ProductionAmplifyConnectorRoleArn', {
+      value: connectorRole.roleArn,
+    });
+    const createBranch = config.amplifyConnectionPhase !== 'detached';
+    const createDomain = config.amplifyConnectionPhase === 'connected';
+    if (createBranch) {
+      const branch = new amplify.CfnBranch(this, 'AmplifyBranch', {
+        appId: amplifyApp.attrAppId,
+        branchName: 'main',
+        stage: 'PRODUCTION',
+        enableAutoBuild: false,
+        enablePullRequestPreview: false,
+      });
+      if (createDomain && config.webDomainName && config.hostedZoneName) {
+        const prefixPart =
+          config.webDomainName === config.hostedZoneName
+            ? ''
+            : config.webDomainName.replace(`.${config.hostedZoneName}`, '');
+        const domain = new amplify.CfnDomain(this, 'AmplifyDomain', {
           appId: amplifyApp.attrAppId,
-          branchName: 'main',
-          stage: isProduction ? 'PRODUCTION' : 'BETA',
-          enableAutoBuild: false,
-          enablePullRequestPreview: false,
+          domainName: config.hostedZoneName,
+          subDomainSettings: [{ branchName: 'main', prefix: prefixPart }],
         });
-        if (createDomain && config.webDomainName && config.hostedZoneName) {
-          const prefixPart =
-            config.webDomainName === config.hostedZoneName
-              ? ''
-              : config.webDomainName.replace(`.${config.hostedZoneName}`, '');
-          const domain = new amplify.CfnDomain(this, 'AmplifyDomain', {
-            appId: amplifyApp.attrAppId,
-            domainName: config.hostedZoneName,
-            subDomainSettings: [{ branchName: 'main', prefix: prefixPart }],
-          });
-          domain.addResourceDependency(branch);
-        }
+        domain.addResourceDependency(branch);
       }
     }
 
-    for (const alarm of [
+    const criticalAlarms = [
       new cloudwatch.Alarm(this, 'ApiErrorsAlarm', {
         metric: apiFunction.metricErrors({ period: Duration.minutes(5) }),
         threshold: 1,
@@ -718,8 +715,12 @@ export class ServerlessOshiScheduleStack extends Stack {
         evaluationPeriods: 1,
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       }),
-      new cloudwatch.Alarm(this, 'SyncDlqAlarm', {
-        metric: syncDlq.metricApproximateNumberOfMessagesVisible(),
+      new cloudwatch.Alarm(this, 'NewSyncDlqAlarm', {
+        alarmDescription: 'Sync jobs sent to the active dead-letter queue after the cutover.',
+        metric: syncDlq.metricApproximateNumberOfMessagesVisible({
+          period: Duration.minutes(1),
+          statistic: 'Maximum',
+        }),
         threshold: 1,
         evaluationPeriods: 1,
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
@@ -749,13 +750,19 @@ export class ServerlessOshiScheduleStack extends Stack {
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       }),
       new cloudwatch.Alarm(this, 'CalendarCleanupFailureAlarm', {
-        metric: calendarCleanupFailureMetric.metric({ period: Duration.minutes(5), statistic: 'Sum' }),
+        metric: calendarCleanupFailureMetric.metric({
+          period: Duration.minutes(5),
+          statistic: 'Sum',
+        }),
         threshold: 1,
         evaluationPeriods: 1,
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       }),
       new cloudwatch.Alarm(this, 'ChannelRefreshFailureAlarm', {
-        metric: channelRefreshFailureMetric.metric({ period: Duration.minutes(5), statistic: 'Sum' }),
+        metric: channelRefreshFailureMetric.metric({
+          period: Duration.minutes(5),
+          statistic: 'Sum',
+        }),
         threshold: 1,
         evaluationPeriods: 1,
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
@@ -774,8 +781,21 @@ export class ServerlessOshiScheduleStack extends Stack {
             }),
           ]
         : []),
-    ])
-      alarm.addAlarmAction(new cloudwatchActions.SnsAction(alerts));
+    ];
+    const retentionAuditAlarms = addRetentionAudit(this, {
+      resourcePrefix,
+      repositoryRoot,
+      alerts,
+    });
+    addProductionMonitoring(this, {
+      resourcePrefix,
+      assetPath: resolve(repositoryRoot, 'infra/lambda/production-monitoring'),
+      readyUrl: `https://${config.apiDomainName ?? 'api.oshi-schedule.com'}/ready`,
+      alerts,
+      criticalAlarms: [...criticalAlarms, ...retentionAuditAlarms],
+      legacySyncDlq,
+      backupBucket,
+    });
 
     new budgets.CfnBudget(this, 'MonthlyBudget', {
       budget: {

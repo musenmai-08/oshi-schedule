@@ -13,10 +13,10 @@ productionはSupabase FreeのPostgreSQLを使用する。Supabase Freeの自動�
 
 ## 作成と監視
 
-- workflowはGitHub Environment `production-backup`のOIDC roleだけを使用し、migration用DB URL Secretを一時的にmemoryへ取得する。値をartifact、command line、logへ残さない。
-- `postgres:17-alpine`で`pg_dump --schema app --format custom --no-owner --no-privileges`を実行し、`pg_restore --list`成功後だけuploadする。
+- workflowはGitHub Environment `production-backup` のOIDC roleを使用し、migration用DB URLはrunnerとバックアップ用コンテナの実行時だけ渡す。値はartifactやログに記録しない。
+- 読み取り専用トランザクションのスナップショットから、`pg_dump` とmigration・retention情報を取得する。復元リストを検証後、S3へSHA-256付きでアップロードし、dumpのサイズとETagをmanifestに記録する。manifestの形式はv1のまま、Channel・Broadcastそれぞれの件数、最古取得日時、削除期限を追加する。取得日時がNULLの行は作成日時で判定する。
 - bucketはBlock Public Access、TLS必須、SSE-S3、7日expiration、`RETAIN`である。stack削除をデータ削除とみなさない。
-- backup failure、24時間以上の成功空白、空または異常に小さいobjectはincidentとして扱う。成功通知だけで復元可能性を推測しない。
+- [独立したS3監査](monitoring.md#s3バックアップ監査)が、毎時、全世代の組み合わせ・同一性・データ期限を確認する。復元前には新しいmanifestのSHA-256をダウンロードしたdumpと照合する。
 - backup jobはFree projectのpause回避を目的にしない。pauseを検知した場合は運営者がSupabase Dashboardで復旧し、backupを再実行する。
 
 ## 復元手順

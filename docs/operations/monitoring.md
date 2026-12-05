@@ -1,82 +1,35 @@
-# ログ・監視・アラート
+# 本番監視
 
-## 目的と初期方針
+| 対象            | 確認事項                                                                     |
+| --------------- | ---------------------------------------------------------------------------- |
+| API / Worker    | CloudWatch Logs、Errors、Throttles、Duration                                 |
+| Scheduler / SQS | 1時間間隔、ESMの状態、送信数、Sync DLQ・Scheduler DLQ                        |
+| 定期同期        | `scheduled_sync_completed` と `SyncRun`、完了欠落アラーム                    |
+| retention       | 独立監査の期限別件数、Workerの `youtube_stale_data_audit` とCalendar削除処理 |
+| backup          | GitHub Actionsの結果、S3のdumpとmigration manifest                           |
 
-個人開発のstagingではCloudWatch Logs/Metrics、EventBridge、RDS metrics、AWS Budgets、SNS email通知に絞り、外部APMは導入しない。招待制betaで障害解析に不足が出た場合にtracing/APMを再検討する。
+本番ログの保持は30日。通知はSNSで受け取り、ALARMの時刻と現時点の影響を分けて確認する。日次バックアップの欠落を検知した場合は、[バックアップ・障害復旧](backup-and-recovery.md)に従う。
 
-## ログ
+## 疎通監視と通知
 
-| source           | 内容                                                                    | retention                     |
-| ---------------- | ----------------------------------------------------------------------- | ----------------------------- |
-| API log group    | request ID、route、status、duration、安全なerror code、startup/shutdown | staging 14日、production 30日 |
-| worker log group | run ID、対象/成功/失敗/skip件数、quota残量、exit結果                    | staging 14日、production 30日 |
-| ECS task event   | start/stop reason、container exit code、deployment failure              | CloudWatch/EventBridgeで通知  |
-| HTTP API log     | request ID、route key、status、integration status/latency、source IP    | staging 14日、production 30日 |
-| RDS log          | error、slow query（必要時）                                             | staging 14日、production 30日 |
-| CloudTrail       | Secret access、IAM、resource/config変更                                 | AWS標準と監査方針に従う       |
+- 独立したLambdaが5分間隔で公開APIの `/ready` を確認する。HTTP 200と期待するJSONを確認し、接続から本文の読み取りまで5秒で打ち切る。完了した直近3区間のうち、失敗と欠測の合計が2区間以上でALARMになる。原因は `/aws/lambda/oshi-schedule-production-readiness-probe` の `readiness_probe_failed` と、Schedulerの実行状況から調べる。
+- CloudWatchはALARMへの遷移とOKへの復帰を既存SNSに送る。通知用Lambdaは1時間ごとに、その時点でALARMの本番サービス監視を1通にまとめる。対象アラームのアクションが無効なら集約通知でも省く。
+- 切り替え後は、同期ジョブが新しい `oshi-schedule-production-sync-failures-dlq` に1件以上入るとALARMになる。切り替え前の `oshi-schedule-production-sync-jobs-dlq` は既存メッセージを保持し、残件がある間は毎日09:00 JSTに概数を通知する。件数確認にはSQSの属性を使う。
 
-禁止するログ項目はaccess/refresh token、OAuth code、Secret、API key、`DATABASE_URL`、暗号文、暗号鍵、email、Supabase user ID、Calendar IDである。structured loggerのallowlistを使い、body/header/envの一括dumpをしない。HTTP API access logはAuthorization、query、bodyを含めない。
+## 独立したretention監査
 
-## metricsとalarm
+- 毎時55分にChannelの `metadataFetchedAt` とBroadcastの `apiFetchedAt` を監査し、NULLは `createdAt` で判定する。22日以上は警告、27日以上は緊急、30日以上はCompliance違反。各件数はしきい値以上の累計で、監査ログに期限と件数を出す。
+- 監査結果は次の正時から評価する。接続失敗や欠測はUNKNOWNになり、期限超過アラームの直前の状態を維持する。各しきい値を下回ったときと監査が復旧したときは既存SNSへ通知する。緊急、Compliance違反、UNKNOWNは1時間ごとの再通知にも含む。
 
-初期閾値は暫定であり、2週間の実測baseline後に調整する。
+本番反映の前に、別途承認を得て以下を準備する。
 
-| 対象          | metric / 判定                                           | 初期alarm                                 | 通知・対応                                   |
-| ------------- | ------------------------------------------------------- | ----------------------------------------- | -------------------------------------------- |
-| API 5xx       | HTTP API `5xx`                                          | 5分で5件以上                              | SNS email、logをrequest IDで追跡             |
-| API latency   | HTTP API integration latency p95                        | 15分で5秒超                               | DB/job dispatch latencyを分離                |
-| API discovery | VPC Link state、Cloud Map healthy instance              | unavailable/0 instance                    | ECS health、SG、service discoveryを確認      |
-| ECS resource  | CPU/Memory utilization                                  | 15分で70%超                               | task size/index/処理を調査                   |
-| worker失敗    | ECS STOPPED eventのexit code非0、またはsummary `FAILED` | 1回                                       | run IDで通知、blind retryしない              |
-| worker未実行  | 成功/失敗を問わずheartbeat custom metric                | 90分間datapointなし                       | Scheduler、task launch、IAM、quotaを確認     |
-| Scheduler     | TargetErrorCount、DLQ message                           | 1回                                       | task起動失敗とworker処理失敗を区別           |
-| sync dispatch | SQS age/DLQ、Pipe execution、targeted task exit         | DLQ 1件、QUEUED/RUNNING stale             | RunTask受付とapplication失敗を区別           |
-| 同期失敗      | `SyncTargetResult` FAILEDのcustom metric                | 1 runで1以上、または3 run連続partial      | channel/外部API別error codeを確認            |
-| 再認証        | `reauthRequired` user数                                 | 1以上                                     | 管理者へ通知し、対象userにはUI案内           |
-| YouTube quota | appのscheduled/search残量                               | reserve到達、または残量20%未満            | 追加fetchを抑制、頻度/増枠を判断             |
-| DB接続        | readiness error / Prisma connection error               | 5分で3回                                  | RDS health、SG、TLS、connection数確認        |
-| RDS capacity  | CPU、connections、free storage                          | CPU/connection 70%を15分、storage 20%未満 | class/storage/poolを見直す                   |
-| backup        | RDS backup event、retention設定監査                     | backup失敗または24時間成功なし            | snapshot/PITR状態を確認                      |
-| cost          | AWS Budget actual/forecast                              | 月予算の50/80/100/120%                    | 80%で原因確認、100%で非必須staging停止を判断 |
+1. DBの所有者用接続で [retention-audit-role.sql](../../prisma/retention-audit-role.sql) を一度実行する。想定外の実効権限がある場合はトランザクションごと中止される。権限を確認してから、`psql` の `\password oshi_retention_audit` でパスワードを設定し、`ALTER ROLE oshi_retention_audit LOGIN;` を実行する。
+2. Secrets Managerの `oshi-schedule-production/app/database-retention-audit-url` を専用に用意する。値は `url` を持つJSONで、SupabaseのSession poolerを使う場合はユーザー名を `oshi_retention_audit.<project-ref>` とする。必要に応じてSupabaseのCA証明書をPEM形式の `ca` に入れる。URLはパスワードをパーセントエンコードし、Secretの値への入力は安全な経路で行う。
+3. 監査用資格情報でTLS接続・日時列の集計・更新権限の拒否を確認する。デプロイ後、1回目の監査結果とCloudWatchからSNSへの通知経路を確認する。
 
-CDKはAPI CPU、HTTP API 5xx、RDS free storage、worker exit非0、sync job DLQのalarmとSNS、月額forecast 80%のBudget通知を作成する。stagingのBudget既定値は25 USD（forecast通知点20 USD）、productionは75 USDである。Budgetはhard limitではない。SyncRun stale、Pipe execution、再認証数、quota残量、worker heartbeatの追加alarmはstaging baseline後の課題とし、高cardinality IDをmetric dimensionに使わない。
+## S3バックアップ監査
 
-## worker監視
-
-定期EventBridge Schedulerはflexible window off、maximum event age 1時間、retry 2回、SQS DLQで定義する。要求時同期は別のencrypted Standard SQS + DLQ + EventBridge Pipeを使う。taskが起動後exit 1になった場合はScheduler/PipeのRunTask成功とは別なので、ECS Task State Change eventのcontainer exit code非0をEventBridge ruleでSNSへ送る。初回deploy時は定期scheduleをdisabledとする。
-
-DB lease/fencingにより重複taskが同じsubscriptionを同時確定することは防げるが、重複起動を通常運用にしない。Schedulerのflexible time windowはoff、1時間ごと、task executionの期待上限は45分とする。45分超過はalarmと停止automationの対象にし、次回scheduleとの重なりを調査する。
-
-## dashboard
-
-1つのCloudWatch dashboardに環境filter付きで次を置く。
-
-- HTTP API request/4xx/5xx/integration latency、VPC Link、Cloud Map instance
-- sync queue age/DLQ、Pipe execution、targeted task exit
-- ECS API CPU/memory/restarts、desired/running task数
-- worker last heartbeat、duration、exit result、同期成功/失敗件数
-- RDS CPU/connections/free storage/read/write latency
-- YouTube general/search quota残量、Google reauth count
-- month-to-date AWS costとbudget forecast
-
-productionとstagingを同一graphへ混ぜる場合もdimension/colorを明示し、alarmは環境別に作る。
-
-## 障害時の初動
-
-1. deploy時刻、CloudWatch alarm、AWS Health、Supabase/Google statusを確認する。
-2. request ID/run IDと安全なerror codeでlogを絞る。Secretを検索結果へ貼らない。
-3. API障害は直前task revision、worker障害はschedule/task revision、DB障害はRDS event/connection/storageを確認する。
-4. data破損の可能性があればworkerをdisableし、writeを止めてsnapshot/PITR時点を保全する。
-5. 復旧後に時系列、影響、検知、対応、再発防止を短いincident noteへ残す。
-
-## 見直し条件
-
-- 月間active userが100人、API desired countが2、または原因不明障害が月2回を超えたらdistributed tracing/APMを評価する。
-- log費用がAWS月額の15%を超えたらlevel、retention、samplingを調整する。error/security logを先に削らない。
-- pager対応者が2人以上になったらSNS emailからon-call serviceへ移す。
-
-## 関連文書
-
-- [デプロイ](deployment.md)
-- [バックアップ・復旧](backup-and-recovery.md)
-- [費用見積](cost-estimate.md)
+- 通知用Lambdaを毎時55分に独立して起動し、S3の `database/` 以下を全ページ確認する。dumpはS3一覧のサイズ・ETagでmanifestと照合し、本文はmanifestだけを読み取る。
+- 各世代に含まれるYouTube API Dataは、最古取得日時から27日以上で緊急、30日以上でCompliance違反になる。dumpやmanifestの片方の欠落・不整合と、最後に検証できたスナップショットから24時間以上の経過も通知する。
+- 期限情報のない旧manifest、読めない世代、監査停止や欠測はUNKNOWNになる。旧manifestは従来どおり復元時のmigration検証に使える。すべての監査アラームは既存SNSで通知し、継続時は毎時の再通知に含める。
+- 一部の世代がUNKNOWNでも、確認できた違反は通知する。解消の判定は全世代を監査できた結果に基づく。
