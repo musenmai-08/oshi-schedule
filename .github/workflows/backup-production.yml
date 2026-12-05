@@ -41,7 +41,7 @@ jobs:
         run: |
           set -euo pipefail
           work="$(mktemp -d -p "$RUNNER_TEMP" oshi-schedule-backup-XXXXXX)"
-          trap 'rm -rf "$work"; unset DATABASE_URL PSQL_DATABASE_URL' EXIT
+          trap 'rm -rf "$work"; unset DATABASE_URL PSQL_DATABASE_URL BACKUP_DATABASE_URL' EXIT
           DATABASE_URL="$(aws secretsmanager get-secret-value \
             --region "$AWS_REGION" \
             --secret-id "$DATABASE_MIGRATION_URL_SECRET_ARN" \
@@ -58,16 +58,21 @@ jobs:
             exit 1
           }
           echo "::add-mask::$PSQL_DATABASE_URL"
-          export PSQL_DATABASE_URL
-          docker run --rm --env DATABASE_URL="$PSQL_DATABASE_URL" --volume "$work:/backup" postgres:17-alpine \
-            sh -c 'set -eu; pg_dump --dbname "$DATABASE_URL" --schema app --format custom --no-owner --no-privileges --file /backup/app.dump; pg_restore --list /backup/app.dump >/dev/null; psql "$DATABASE_URL" --no-psqlrc --set ON_ERROR_STOP=1 --csv --command "SELECT migration_name, checksum FROM app._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name" > /backup/state.csv'
-          node scripts/database/migration-state.mjs create-backup "$work/state.csv" "$work/migrations.json" "$GITHUB_SHA"
-          prefix="database/$(date -u +%Y/%m/%d)/app-$(date -u +%Y%m%dT%H%M%SZ)"
+          export BACKUP_DATABASE_URL="$PSQL_DATABASE_URL"
+          docker run --rm --env BACKUP_DATABASE_URL --volume "$work:/backup" \
+            --volume "$PWD/scripts/database:/scripts/database:ro" postgres:17-alpine \
+            sh -c 'set -eu; psql --dbname="$BACKUP_DATABASE_URL" --no-password --no-psqlrc --quiet --tuples-only --no-align --set ON_ERROR_STOP=1 --file /scripts/database/export-backup.sql; pg_restore --list /backup/app.dump >/dev/null'
+          stamp="$(date -u +%Y%m%dT%H%M%SZ)"
+          prefix="database/${stamp:0:4}/${stamp:4:2}/${stamp:6:2}/app-$stamp"
+          node scripts/database/migration-state.mjs create-backup \
+            "$work/state.csv" "$work/migrations.json" "$GITHUB_SHA" "$work/retention.json" "$work/app.dump" "$prefix.dump"
+          dump_sha="$(node -p 'require(process.argv[1]).backup.dump.sha256' "$work/migrations.json")"
           aws s3 cp "$work/app.dump" "s3://$BACKUP_BUCKET/$prefix.dump" \
-            --only-show-errors --sse AES256
+            --only-show-errors --sse AES256 --checksum-algorithm SHA256 --metadata "sha256=$dump_sha"
+          aws s3api head-object --bucket "$BACKUP_BUCKET" --key "$prefix.dump" --checksum-mode ENABLED \
+            --output json > "$work/dump-head.json"
+          node scripts/database/migration-state.mjs bind-backup-dump "$work/dump-head.json" "$work/migrations.json"
           aws s3 cp "$work/migrations.json" "s3://$BACKUP_BUCKET/$prefix.migrations.json" \
             --only-show-errors --sse AES256
-          aws s3api head-object --bucket "$BACKUP_BUCKET" --key "$prefix.dump" \
-            --query '{size:ContentLength,encryption:ServerSideEncryption}' --output json
           aws s3api head-object --bucket "$BACKUP_BUCKET" --key "$prefix.migrations.json" \
             --query '{size:ContentLength,encryption:ServerSideEncryption}' --output json

@@ -14,7 +14,6 @@ import * as apigatewayv2 from 'aws-cdk-lib/aws-apigatewayv2';
 import * as integrations from 'aws-cdk-lib/aws-apigatewayv2-integrations';
 import * as budgets from 'aws-cdk-lib/aws-budgets';
 import * as cloudwatch from 'aws-cdk-lib/aws-cloudwatch';
-import * as cloudwatchActions from 'aws-cdk-lib/aws-cloudwatch-actions';
 import * as dynamodb from 'aws-cdk-lib/aws-dynamodb';
 import * as ecr from 'aws-cdk-lib/aws-ecr';
 import * as iam from 'aws-cdk-lib/aws-iam';
@@ -38,6 +37,8 @@ import {
   githubEnvironmentSubject,
   type DeploymentConfig,
 } from './config.js';
+import { addProductionMonitoring } from './production-monitoring.js';
+import { addRetentionAudit } from './retention-audit.js';
 
 interface ServerlessStackProps extends StackProps {
   config: DeploymentConfig;
@@ -213,8 +214,15 @@ export class ServerlessOshiScheduleStack extends Stack {
       });
     }
 
-    const syncDlq = new sqs.Queue(this, 'SyncJobDeadLetterQueue', {
+    const legacySyncDlq = new sqs.Queue(this, 'SyncJobDeadLetterQueue', {
       queueName: `${resourcePrefix}-sync-jobs-dlq`,
+      encryption: sqs.QueueEncryption.SQS_MANAGED,
+      enforceSSL: true,
+      retentionPeriod: Duration.days(14),
+      removalPolicy,
+    });
+    const syncDlq = new sqs.Queue(this, 'ActiveSyncDeadLetterQueue', {
+      queueName: `${resourcePrefix}-sync-failures-dlq`,
       encryption: sqs.QueueEncryption.SQS_MANAGED,
       enforceSSL: true,
       retentionPeriod: Duration.days(14),
@@ -682,7 +690,7 @@ export class ServerlessOshiScheduleStack extends Stack {
       }
     }
 
-    for (const alarm of [
+    const criticalAlarms = [
       new cloudwatch.Alarm(this, 'ApiErrorsAlarm', {
         metric: apiFunction.metricErrors({ period: Duration.minutes(5) }),
         threshold: 1,
@@ -707,8 +715,12 @@ export class ServerlessOshiScheduleStack extends Stack {
         evaluationPeriods: 1,
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
       }),
-      new cloudwatch.Alarm(this, 'SyncDlqAlarm', {
-        metric: syncDlq.metricApproximateNumberOfMessagesVisible(),
+      new cloudwatch.Alarm(this, 'NewSyncDlqAlarm', {
+        alarmDescription: 'Sync jobs sent to the active dead-letter queue after the cutover.',
+        metric: syncDlq.metricApproximateNumberOfMessagesVisible({
+          period: Duration.minutes(1),
+          statistic: 'Maximum',
+        }),
         threshold: 1,
         evaluationPeriods: 1,
         treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
@@ -769,8 +781,21 @@ export class ServerlessOshiScheduleStack extends Stack {
             }),
           ]
         : []),
-    ])
-      alarm.addAlarmAction(new cloudwatchActions.SnsAction(alerts));
+    ];
+    const retentionAuditAlarms = addRetentionAudit(this, {
+      resourcePrefix,
+      repositoryRoot,
+      alerts,
+    });
+    addProductionMonitoring(this, {
+      resourcePrefix,
+      assetPath: resolve(repositoryRoot, 'infra/lambda/production-monitoring'),
+      readyUrl: `https://${config.apiDomainName ?? 'api.oshi-schedule.com'}/ready`,
+      alerts,
+      criticalAlarms: [...criticalAlarms, ...retentionAuditAlarms],
+      legacySyncDlq,
+      backupBucket,
+    });
 
     new budgets.CfnBudget(this, 'MonthlyBudget', {
       budget: {

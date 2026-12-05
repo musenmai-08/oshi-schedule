@@ -36,12 +36,23 @@ test('production Amplify connection is guarded before connected resources are de
 
 test('production backups pair every dump with an exact migration manifest', async () => {
   const backup = await workflow('backup-production.yml');
+  const snapshot = await readFile(
+    new URL('../../scripts/database/export-backup.sql', import.meta.url),
+    'utf8',
+  );
   assert.match(backup, /environment: production-backup/);
-  assert.match(backup, /app\._prisma_migrations/);
+  assert.match(snapshot, /BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY/);
+  assert.match(snapshot, /pg_export_snapshot\(\)/);
+  assert.match(snapshot, /pg_dump .*--snapshot="\$BACKUP_SNAPSHOT"/);
+  assert.match(snapshot, /app\._prisma_migrations/);
   assert.match(backup, /migration-state\.mjs create-backup/);
+  assert.match(backup, /export-backup\.sql/);
+  assert.match(backup, /--checksum-algorithm SHA256/);
+  assert.match(backup, /--checksum-mode ENABLED/);
+  assert.match(backup, /migration-state\.mjs bind-backup-dump/);
   assert.match(backup, /\.migrations\.json/);
   assert.match(backup, /libpq-url\.mjs/);
   assert.match(backup, /add-mask::\$PSQL_DATABASE_URL/);
-  assert.match(backup, /DATABASE_URL="\$PSQL_DATABASE_URL"/);
+  assert.match(backup, /export BACKUP_DATABASE_URL="\$PSQL_DATABASE_URL"/);
   assert.doesNotMatch(backup, /s3 rm|DeleteObject/);
 });

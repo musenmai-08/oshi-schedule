@@ -1,8 +1,16 @@
 import { createHash } from 'node:crypto';
+import { Buffer } from 'node:buffer';
 import console from 'node:console';
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import process from 'node:process';
 import { pathToFileURL } from 'node:url';
+import {
+  isBackupMigrationManifest,
+  isDumpIdentity,
+  isETag,
+  summarizeBackupRetention,
+} from '../../infra/lambda/production-monitoring/backup-manifest.mjs';
 
 const digest = (value) => createHash('sha256').update(value).digest('hex');
 
@@ -39,11 +47,53 @@ export const assertMigrationStatePrefix = (repository, database) => {
   assertMigrationStatesEqual(repository.slice(0, database.length), database);
 };
 
+export const createBackupMetadata = async (snapshot, dumpPath, key) => {
+  const retention = summarizeBackupRetention(snapshot);
+  const hash = createHash('sha256');
+  for await (const chunk of createReadStream(dumpPath)) hash.update(chunk);
+  const dump = { key, sizeBytes: (await stat(dumpPath)).size, sha256: hash.digest('hex') };
+  if (!isDumpIdentity(dump)) throw new Error('Invalid backup dump');
+  return { ...retention, dump };
+};
+
+export const bindBackupDump = (manifest, head) => {
+  const dump = manifest?.backup?.dump;
+  if (
+    !isBackupMigrationManifest(manifest) ||
+    !isDumpIdentity(dump) ||
+    !isETag(head?.ETag) ||
+    dump.sizeBytes !== head.ContentLength ||
+    dump.sha256 !== head.Metadata?.sha256 ||
+    typeof head.ChecksumSHA256 !== 'string' ||
+    !head.ChecksumSHA256 ||
+    head.ServerSideEncryption !== 'AES256'
+  ) {
+    throw new Error('Uploaded dump does not match the backup manifest');
+  }
+  if (
+    head.ChecksumType === 'FULL_OBJECT' &&
+    head.ChecksumSHA256 !== Buffer.from(dump.sha256, 'hex').toString('base64')
+  )
+    throw new Error('Uploaded dump SHA-256 does not match the backup manifest');
+  return { ...manifest, backup: { ...manifest.backup, dump: { ...dump, eTag: head.ETag } } };
+};
+
+const writeManifest = (path, manifest) =>
+  writeFile(path, `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600 });
+
 const main = async () => {
-  const [command, statePath, manifestPath, expectedCommit] = process.argv.slice(2);
+  const [command, statePath, manifestPath, expectedCommit, snapshotPath, dumpPath, dumpKey] =
+    process.argv.slice(2);
+  if (command === 'bind-backup-dump') {
+    const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
+    const head = JSON.parse(await readFile(statePath, 'utf8'));
+    await writeManifest(manifestPath, bindBackupDump(manifest, head));
+    return;
+  }
   if (!['create', 'create-backup', 'verify', 'verify-restored'].includes(command ?? ''))
     throw new Error(
-      'usage: migration-state.mjs <create|create-backup|verify|verify-restored> <state.csv> <manifest.json> [commit]',
+      'usage: migration-state.mjs <create|create-backup|verify|verify-restored> <state.csv> <manifest.json> [commit] [snapshot.json dump-path dump-key]\n' +
+        '       migration-state.mjs bind-backup-dump <head.json> <manifest.json>',
     );
 
   const repository = await repositoryMigrationState();
@@ -52,20 +102,22 @@ const main = async () => {
     if (command === 'create') assertMigrationStatesEqual(repository, database);
     else assertMigrationStatePrefix(repository, database);
     if (!expectedCommit) throw new Error('create requires an exact Git commit');
-    await writeFile(
-      manifestPath,
-      `${JSON.stringify(
-        {
-          schemaVersion: 1,
-          kind: command === 'create' ? 'release' : 'backup',
-          gitCommit: expectedCommit,
-          migrations: database,
-        },
-        null,
-        2,
-      )}\n`,
-      { mode: 0o600 },
-    );
+    const manifest = {
+      schemaVersion: 1,
+      kind: command === 'create' ? 'release' : 'backup',
+      gitCommit: expectedCommit,
+      migrations: database,
+    };
+    if (command === 'create-backup') {
+      if (!snapshotPath || !dumpPath || !dumpKey)
+        throw new Error('Backup requires snapshot and dump metadata');
+      manifest.backup = await createBackupMetadata(
+        JSON.parse(await readFile(snapshotPath, 'utf8')),
+        dumpPath,
+        dumpKey,
+      );
+    }
+    await writeManifest(manifestPath, manifest);
     return;
   }
 
