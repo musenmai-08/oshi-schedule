@@ -10,12 +10,11 @@ body {
   min-height: 100%;
 }
 body {
-  background: #fff9fb;
-  color: #251c2b;
+  text-wrap: pretty;
 }
 .app-frame {
-  display: grid;
-  grid-template-rows: auto 1fr;
+  display: flex;
+  flex-direction: column;
   min-height: 100dvh;
 }
 a {
@@ -26,6 +25,26 @@ button,
 input {
   font: inherit;
 }
+:focus-visible {
+  outline: 2px solid #2743e3;
+  outline-offset: 2px;
+}
 ::selection {
-  background: #ffd1dc;
+  background: #ffc83d;
+  color: #131a3a;
+}
+@keyframes program-in {
+  from {
+    opacity: 0;
+    transform: translateY(-10px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 0.01ms !important;
+  }
 }

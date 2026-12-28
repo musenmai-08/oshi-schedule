@@ -11,15 +11,14 @@ import {
   Avatar,
   Box,
   Button,
-  Card,
-  CardContent,
-  Chip,
+  ButtonBase,
   CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
   IconButton,
+  Link,
   Skeleton,
   Snackbar,
   Stack,
@@ -44,11 +43,22 @@ import {
   type SetupRecovery,
 } from '@/lib/google-connection';
 import { startGoogleOAuth } from '@/lib/google-oauth';
+import { COLORS, OSHI_COLORS, oshiColor } from '@/lib/design-tokens';
 import { APP_ROUTES } from '@/lib/routes';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { publicEnv } from '@/lib/env';
 import { messages, type ErrorMessageKey } from '@/lib/messages';
 import { useLocale } from './providers';
+
+const SLOT_GRID_SX = {
+  display: 'grid',
+  gridTemplateColumns: {
+    xs: 'minmax(0, 1fr)',
+    sm: 'repeat(2, minmax(0, 1fr))',
+    md: 'repeat(3, minmax(0, 1fr))',
+  },
+  gap: 2.5,
+} as const;
 
 type Notice = keyof typeof messages.en.dashboard.notice;
 
@@ -73,6 +83,8 @@ export function Dashboard({
   const [connection, setConnection] = useState<GoogleConnectionState>({ status: 'loading' });
   const [setup] = useState<SetupRecovery>(initialSetup);
   const [dialogOpen, setDialogOpen] = useState(false);
+  const [removalTarget, setRemovalTarget] = useState<SubscriptionView | null>(null);
+  const [removalOpen, setRemovalOpen] = useState(false);
   const [handle, setHandle] = useState('');
   const [preview, setPreview] = useState<ChannelSummary | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -224,6 +236,15 @@ export function Dashboard({
     setDialogError(null);
     setDialogOpen(true);
   };
+  const confirmRemoval = () => {
+    if (!removalTarget) return;
+    setRemovalOpen(false);
+    void act(
+      `delete-${removalTarget.subscriptionId}`,
+      () => apiClient.remove(removalTarget.subscriptionId),
+      'channelRemoved',
+    );
+  };
   const closeDialog = () => {
     setDialogOpen(false);
     setDialogError(null);
@@ -233,29 +254,14 @@ export function Dashboard({
 
   return (
     <Stack spacing={4}>
-      <Stack
-        direction={{ xs: 'column', sm: 'row' }}
-        justifyContent="space-between"
-        alignItems={{ xs: 'stretch', sm: 'center' }}
-        spacing={2}
-      >
-        <Box>
-          <Typography variant="h3" component="h1" sx={{ fontSize: { xs: '2rem', md: '2.6rem' } }}>
-            {copy.welcome}
-          </Typography>
-          <Typography color="text.secondary" mt={1}>
-            {copy.description}
-          </Typography>
-        </Box>
-        <Button
-          variant="contained"
-          startIcon={<AddRoundedIcon />}
-          onClick={openDialog}
-          disabled={channels.length >= MAX_CHANNELS_PER_USER}
-        >
-          {copy.addChannel}
-        </Button>
-      </Stack>
+      <Box>
+        <Typography component="h1" variant="h1" sx={{ fontSize: { xs: '1.75rem', md: '2.5rem' } }}>
+          {copy.welcome}
+        </Typography>
+        <Typography color="text.secondary" sx={{ mt: 1 }}>
+          {copy.description}
+        </Typography>
+      </Box>
       {connectionNotice && (
         <Alert
           severity={connectionNotice.severity}
@@ -288,195 +294,275 @@ export function Dashboard({
           {errors[error]}
         </Alert>
       )}
-      <Stack direction="row" justifyContent="space-between" alignItems="center">
-        <Typography variant="h6">{copy.registeredChannels}</Typography>
-        <Chip
-          label={`${channels.length} / ${MAX_CHANNELS_PER_USER}`}
-          color={channels.length >= MAX_CHANNELS_PER_USER ? 'warning' : 'default'}
-        />
-      </Stack>
-      {loading ? (
-        <Stack spacing={2} role="status" aria-label={copy.loadingChannels}>
-          {[1, 2].map((item) => (
-            <Skeleton key={item} variant="rounded" height={180} />
-          ))}
+      <Box component="section">
+        <Stack direction="row" spacing={1.5} sx={{ mb: 2, alignItems: 'center' }}>
+          <Typography component="h2" variant="h2">
+            {copy.registeredChannels}
+          </Typography>
+          <Typography
+            color="text.secondary"
+            sx={{ fontWeight: 500, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}
+          >
+            {`${channels.length} / ${MAX_CHANNELS_PER_USER}`}
+          </Typography>
+          <Box sx={{ flex: 1 }} />
+          <Button startIcon={<RefreshRoundedIcon />} onClick={() => void load()}>
+            {copy.refresh}
+          </Button>
         </Stack>
-      ) : channels.length === 0 ? (
-        <Card>
-          <CardContent sx={{ py: 8, textAlign: 'center' }}>
+        {loading ? (
+          <Box role="status" aria-label={copy.loadingChannels} sx={SLOT_GRID_SX}>
+            {Array.from({ length: MAX_CHANNELS_PER_USER }, (_, index) => (
+              <Skeleton key={index} variant="rounded" height={328} sx={{ borderRadius: '16px' }} />
+            ))}
+          </Box>
+        ) : channels.length === 0 ? (
+          <Box
+            sx={{
+              px: 3,
+              py: { xs: 7, md: 10 },
+              textAlign: 'center',
+              bgcolor: 'background.paper',
+              borderRadius: '16px',
+              border: '1px solid',
+              borderColor: 'divider',
+            }}
+          >
             <Box
-              sx={{
-                mx: 'auto',
-                mb: 2,
-                width: 72,
-                height: 72,
-                borderRadius: '50%',
-                display: 'grid',
-                placeItems: 'center',
-                bgcolor: '#fff0f5',
-              }}
+              aria-hidden="true"
+              sx={{ display: 'flex', justifyContent: 'center', gap: 1.5, mb: 3 }}
             >
-              <AddRoundedIcon color="primary" fontSize="large" />
+              {OSHI_COLORS.map((color) => (
+                <Box
+                  key={color}
+                  sx={{ width: 44, height: 44, borderRadius: '50%', bgcolor: color }}
+                />
+              ))}
             </Box>
-            <Typography variant="h6">{copy.firstChannel}</Typography>
-            <Typography color="text.secondary" mt={1} mb={3}>
+            <Typography component="h3" variant="h2">
+              {copy.firstChannel}
+            </Typography>
+            <Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>
               {copy.firstChannelHelp}
             </Typography>
-            <Button variant="outlined" onClick={openDialog}>
+            <Button variant="contained" startIcon={<AddRoundedIcon />} onClick={openDialog}>
               {copy.addChannel}
             </Button>
-          </CardContent>
-        </Card>
-      ) : (
-        <Stack spacing={2}>
-          {channels.map((channel) => {
-            const syncState = syncStates[channel.subscriptionId] ?? channel.lastSyncStatus;
-            const syncActive = syncState === 'QUEUED' || syncState === 'RUNNING';
-            return (
-              <Card
-                key={channel.subscriptionId}
-                sx={{ opacity: channel.status === 'PAUSED' ? 0.72 : 1 }}
-              >
-                <CardContent>
-                  <Stack
-                    direction={{ xs: 'column', md: 'row' }}
-                    spacing={2.5}
-                    alignItems={{ xs: 'stretch', md: 'center' }}
+          </Box>
+        ) : (
+          <Box sx={SLOT_GRID_SX}>
+            {channels.map((channel, index) => {
+              const syncState = syncStates[channel.subscriptionId] ?? channel.lastSyncStatus;
+              const syncActive = syncState === 'QUEUED' || syncState === 'RUNNING';
+              const paused = channel.status === 'PAUSED';
+              const color = oshiColor(index);
+              return (
+                <Box
+                  component="article"
+                  key={channel.subscriptionId}
+                  sx={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    minWidth: 0,
+                    bgcolor: 'background.paper',
+                    borderRadius: '16px',
+                    border: '1px solid',
+                    borderColor: 'divider',
+                    overflow: 'hidden',
+                  }}
+                >
+                  <Box
+                    sx={{
+                      height: 72,
+                      p: 1.5,
+                      display: 'flex',
+                      justifyContent: 'flex-end',
+                      alignItems: 'flex-start',
+                      bgcolor: paused ? 'divider' : color,
+                      transition: 'background-color .2s',
+                    }}
                   >
-                    <Stack direction="row" spacing={2} alignItems="center" flex={1}>
-                      <Avatar src={channel.thumbnailUrl} alt="" sx={{ width: 64, height: 64 }} />
-                      <Box minWidth={0}>
-                        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
-                          <Typography variant="h6" noWrap>
-                            {channel.title}
-                          </Typography>
-                          <Chip
-                            size="small"
-                            color={
-                              syncActive
-                                ? 'info'
-                                : channel.status === 'ACTIVE'
-                                  ? 'success'
-                                  : 'default'
-                            }
-                            label={
-                              syncState === 'QUEUED'
-                                ? copy.queued
-                                : syncState === 'RUNNING'
-                                  ? copy.syncing
-                                  : channel.status === 'ACTIVE'
-                                    ? copy.active
-                                    : copy.paused
-                            }
-                          />
-                        </Stack>
-                        <Typography color="text.secondary">{channel.handle}</Typography>
-                      </Box>
-                    </Stack>
-                    <Stack
-                      direction={{ xs: 'column', sm: 'row' }}
-                      spacing={3}
-                      sx={{ minWidth: { md: 350 } }}
+                    <Box
+                      component="span"
+                      sx={{
+                        px: 1.25,
+                        py: 0.25,
+                        borderRadius: '8px',
+                        bgcolor: 'background.paper',
+                        fontSize: '.75rem',
+                        fontWeight: 700,
+                      }}
                     >
-                      <Box>
-                        <Typography variant="caption" color="text.secondary">
-                          {copy.lastFetch}
-                        </Typography>
-                        <Typography variant="body2">{formatDate(channel.lastFetchedAt)}</Typography>
-                      </Box>
-                      <Box>
-                        <Typography variant="caption" color="text.secondary">
-                          {copy.lastSync}
-                        </Typography>
-                        <Typography variant="body2">
-                          {formatDate(channel.lastCalendarSyncAt)}
-                        </Typography>
-                      </Box>
-                    </Stack>
-                    <Stack direction="row" justifyContent="flex-end">
-                      <Tooltip title={copy.syncAgain}>
-                        <span>
-                          <IconButton
-                            aria-label={copy.syncChannel(channel.title)}
-                            disabled={busy !== null || channel.status === 'PAUSED' || syncActive}
-                            onClick={() => void requestSync(channel.subscriptionId)}
+                      {syncState === 'QUEUED'
+                        ? copy.queued
+                        : syncState === 'RUNNING'
+                          ? copy.syncing
+                          : paused
+                            ? copy.paused
+                            : copy.active}
+                    </Box>
+                  </Box>
+                  <Box sx={{ px: 2.5, flex: 1 }}>
+                    <Avatar
+                      src={channel.thumbnailUrl ?? undefined}
+                      alt=""
+                      sx={{
+                        width: 76,
+                        height: 76,
+                        mt: '-38px',
+                        border: '4px solid #fff',
+                        bgcolor: paused ? 'divider' : color,
+                        color: 'text.primary',
+                        fontWeight: 800,
+                        filter: paused ? 'grayscale(1)' : 'none',
+                      }}
+                    >
+                      {Array.from(channel.title)[0]}
+                    </Avatar>
+                    <Typography component="h3" variant="h3" noWrap sx={{ mt: 1.5 }}>
+                      {channel.title}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary" noWrap>
+                      {channel.handle}
+                    </Typography>
+                    <Box component="dl" sx={{ my: 2.5, display: 'grid', gap: 0.75 }}>
+                      {[
+                        [copy.lastSync, formatDate(channel.lastCalendarSyncAt)],
+                        [copy.lastFetch, formatDate(channel.lastFetchedAt)],
+                      ].map(([term, value]) => (
+                        <Box
+                          key={term}
+                          sx={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            justifyContent: 'space-between',
+                            columnGap: 2,
+                          }}
+                        >
+                          <Typography component="dt" variant="body2" color="text.secondary">
+                            {term}
+                          </Typography>
+                          <Typography
+                            component="dd"
+                            variant="body2"
+                            sx={{ m: 0, ml: 'auto', fontVariantNumeric: 'tabular-nums' }}
                           >
-                            {busy === `sync-${channel.subscriptionId}` || syncActive ? (
-                              <CircularProgress size={22} aria-label={copy.syncing} />
-                            ) : (
-                              <SyncRoundedIcon />
-                            )}
-                          </IconButton>
-                        </span>
-                      </Tooltip>
-                      <Tooltip title={channel.status === 'ACTIVE' ? copy.pause : copy.resume}>
-                        <span>
-                          <IconButton
-                            aria-label={
-                              channel.status === 'ACTIVE'
-                                ? copy.pauseChannel(channel.title)
-                                : copy.resumeChannel(channel.title)
-                            }
-                            disabled={busy !== null}
-                            onClick={() =>
-                              void act(
-                                `status-${channel.subscriptionId}`,
-                                () =>
-                                  apiClient.status(
-                                    channel.subscriptionId,
-                                    channel.status === 'ACTIVE' ? 'PAUSED' : 'ACTIVE',
-                                  ),
-                                channel.status === 'ACTIVE' ? 'channelPaused' : 'syncResumed',
-                              )
-                            }
-                          >
-                            {channel.status === 'ACTIVE' ? (
-                              <PauseRoundedIcon />
-                            ) : (
-                              <PlayArrowRoundedIcon />
-                            )}
-                          </IconButton>
-                        </span>
-                      </Tooltip>
-                      <Tooltip title={copy.remove}>
-                        <span>
-                          <IconButton
-                            aria-label={copy.removeChannel(channel.title)}
-                            color="error"
-                            disabled={busy !== null}
-                            onClick={() => {
-                              if (window.confirm(copy.confirmRemove(channel.title)))
-                                void act(
-                                  `delete-${channel.subscriptionId}`,
-                                  () => apiClient.remove(channel.subscriptionId),
-                                  'channelRemoved',
-                                );
-                            }}
-                          >
-                            <DeleteOutlineRoundedIcon />
-                          </IconButton>
-                        </span>
-                      </Tooltip>
-                    </Stack>
+                            {value}
+                          </Typography>
+                        </Box>
+                      ))}
+                    </Box>
+                    {channel.lastErrorMessage && (
+                      <Alert severity="warning" sx={{ mb: 2.5 }}>
+                        {errors.lastSyncFailed}
+                      </Alert>
+                    )}
+                  </Box>
+                  <Stack
+                    direction="row"
+                    sx={{
+                      px: 1.5,
+                      py: 1,
+                      alignItems: 'center',
+                      borderTop: '1px solid',
+                      borderColor: 'divider',
+                    }}
+                  >
+                    <Button
+                      aria-label={copy.syncChannel(channel.title)}
+                      disabled={busy !== null || paused || syncActive}
+                      onClick={() => void requestSync(channel.subscriptionId)}
+                      startIcon={
+                        busy === `sync-${channel.subscriptionId}` || syncActive ? (
+                          <CircularProgress size={18} color="inherit" aria-label={copy.syncing} />
+                        ) : (
+                          <SyncRoundedIcon />
+                        )
+                      }
+                      sx={{ px: 1.5 }}
+                    >
+                      {copy.syncAgain}
+                    </Button>
+                    <Box sx={{ flex: 1 }} />
+                    <Tooltip title={paused ? copy.resume : copy.pause}>
+                      <span>
+                        <IconButton
+                          aria-label={
+                            paused
+                              ? copy.resumeChannel(channel.title)
+                              : copy.pauseChannel(channel.title)
+                          }
+                          disabled={busy !== null}
+                          onClick={() =>
+                            void act(
+                              `status-${channel.subscriptionId}`,
+                              () =>
+                                apiClient.status(
+                                  channel.subscriptionId,
+                                  paused ? 'ACTIVE' : 'PAUSED',
+                                ),
+                              paused ? 'syncResumed' : 'channelPaused',
+                            )
+                          }
+                        >
+                          {paused ? <PlayArrowRoundedIcon /> : <PauseRoundedIcon />}
+                        </IconButton>
+                      </span>
+                    </Tooltip>
+                    <Tooltip title={copy.remove}>
+                      <span>
+                        <IconButton
+                          aria-label={copy.removeChannel(channel.title)}
+                          disabled={busy !== null}
+                          onClick={() => {
+                            setRemovalTarget(channel);
+                            setRemovalOpen(true);
+                          }}
+                          sx={{ '&:hover': { color: 'error.main' } }}
+                        >
+                          <DeleteOutlineRoundedIcon />
+                        </IconButton>
+                      </span>
+                    </Tooltip>
                   </Stack>
-                  {channel.lastErrorMessage && (
-                    <Alert severity="warning" sx={{ mt: 2 }}>
-                      {errors.lastSyncFailed}
-                    </Alert>
-                  )}
-                </CardContent>
-              </Card>
-            );
-          })}
-        </Stack>
-      )}
-      <Button
-        startIcon={<RefreshRoundedIcon />}
-        onClick={() => void load()}
-        sx={{ alignSelf: 'center' }}
-      >
-        {copy.refresh}
-      </Button>
+                </Box>
+              );
+            })}
+            {channels.length < MAX_CHANNELS_PER_USER && (
+              <ButtonBase
+                onClick={openDialog}
+                sx={{
+                  minHeight: { xs: 120, md: 328 },
+                  flexDirection: 'column',
+                  gap: 1,
+                  borderRadius: '16px',
+                  border: '2px dashed',
+                  borderColor: '#BFC7E2',
+                  color: 'primary.main',
+                  fontWeight: 700,
+                  transition: 'background-color .2s, border-color .2s',
+                  '&:hover': { bgcolor: COLORS.cobaltTint, borderColor: 'primary.main' },
+                }}
+              >
+                <AddRoundedIcon />
+                {copy.addChannel}
+              </ButtonBase>
+            )}
+          </Box>
+        )}
+      </Box>
+      <Dialog open={removalOpen} onClose={() => setRemovalOpen(false)} fullWidth maxWidth="xs">
+        <DialogTitle>{copy.remove}</DialogTitle>
+        <DialogContent>
+          <Typography>{removalTarget && copy.confirmRemove(removalTarget.title)}</Typography>
+        </DialogContent>
+        <DialogActions>
+          <Button onClick={() => setRemovalOpen(false)}>{common.cancel}</Button>
+          <Button color="error" variant="contained" onClick={confirmRemoval}>
+            {copy.confirmRemoveAction}
+          </Button>
+        </DialogActions>
+      </Dialog>
       <Dialog open={dialogOpen} onClose={() => !busy && closeDialog()} fullWidth maxWidth="sm">
         <DialogTitle>{copy.addChannel}</DialogTitle>
         <DialogContent>
@@ -502,27 +588,39 @@ export function Dashboard({
               }}
             />
             {preview && (
-              <Card variant="outlined">
-                <CardContent>
-                  <Stack direction="row" spacing={2} alignItems="center">
-                    <Avatar src={preview.thumbnailUrl} alt="" sx={{ width: 60, height: 60 }} />
-                    <Box>
-                      <Typography fontWeight={800}>{preview.title}</Typography>
-                      <Typography color="text.secondary">{preview.handle}</Typography>
-                      <Typography
-                        component="a"
-                        href={preview.channelUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        color="primary"
-                        variant="body2"
-                      >
-                        {copy.viewOnYouTube}
-                      </Typography>
-                    </Box>
-                  </Stack>
-                </CardContent>
-              </Card>
+              <Stack
+                direction="row"
+                spacing={2}
+                sx={{
+                  p: 2,
+                  alignItems: 'center',
+                  borderRadius: '12px',
+                  bgcolor: COLORS.cobaltTint,
+                }}
+              >
+                <Avatar
+                  src={preview.thumbnailUrl ?? undefined}
+                  alt=""
+                  sx={{
+                    width: 60,
+                    height: 60,
+                    bgcolor: oshiColor(channels.length),
+                    color: 'text.primary',
+                    fontWeight: 800,
+                  }}
+                >
+                  {Array.from(preview.title)[0]}
+                </Avatar>
+                <Box sx={{ minWidth: 0 }}>
+                  <Typography sx={{ fontWeight: 700 }}>{preview.title}</Typography>
+                  <Typography variant="body2" color="text.secondary">
+                    {preview.handle}
+                  </Typography>
+                  <Link href={preview.channelUrl} target="_blank" rel="noreferrer" variant="body2">
+                    {copy.viewOnYouTube}
+                  </Link>
+                </Box>
+              </Stack>
             )}
           </Stack>
         </DialogContent>

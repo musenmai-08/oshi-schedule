@@ -1,19 +1,7 @@
 'use client';
-import FavoriteRoundedIcon from '@mui/icons-material/FavoriteRounded';
 import LogoutRoundedIcon from '@mui/icons-material/LogoutRounded';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
-import {
-  Alert,
-  AppBar,
-  Box,
-  Button,
-  CircularProgress,
-  Container,
-  Snackbar,
-  Stack,
-  Toolbar,
-  Typography,
-} from '@mui/material';
+import { Alert, Box, Button, CircularProgress, Container, Snackbar } from '@mui/material';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useRef, useState } from 'react';
@@ -24,9 +12,11 @@ import { publicEnv } from '@/lib/env';
 import { errorMessageKey } from '@/lib/error-messages';
 import { messages, type ErrorMessageKey } from '@/lib/messages';
 import { useLocale } from './providers';
+import { SiteHeader } from './site-header';
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { common, errors } = messages[useLocale()];
+  const locale = useLocale();
+  const { common, errors } = messages[locale];
   const router = useRouter();
   const logoutInFlight = useRef(false);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -52,47 +42,41 @@ export function AppShell({ children }: { children: ReactNode }) {
       setLoggingOut(false);
     }
   };
+  const collapsibleButton = {
+    minWidth: 44,
+    px: { xs: 1, sm: 1.5 },
+    '& .MuiButton-startIcon': { ml: { xs: 0, sm: '-4px' }, mr: { xs: 0, sm: 1 } },
+  };
+  const label = (text: string) => (
+    <Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}>
+      {text}
+    </Box>
+  );
   return (
-    <Box>
-      <AppBar
-        position="sticky"
-        color="inherit"
-        elevation={0}
-        sx={{
-          borderBottom: '1px solid #f0e6eb',
-          bgcolor: 'rgba(255,255,255,.9)',
-          backdropFilter: 'blur(12px)',
-        }}
-      >
-        <Toolbar>
-          <Container maxWidth="lg" sx={{ display: 'flex', alignItems: 'center' }}>
-            <Link href={APP_ROUTES.dashboard}>
-              <Stack direction="row" alignItems="center" spacing={1}>
-                <FavoriteRoundedIcon color="primary" />
-                <Typography fontWeight={900}>{common.appName}</Typography>
-              </Stack>
-            </Link>
-            <Box flex={1} />
-            <Button
-              component={Link}
-              href={APP_ROUTES.settings}
-              color="inherit"
-              startIcon={<SettingsOutlinedIcon />}
-            >
-              {common.settings}
-            </Button>
-            <Button
-              color="inherit"
-              startIcon={loggingOut ? <CircularProgress size={18} /> : <LogoutRoundedIcon />}
-              disabled={loggingOut}
-              onClick={() => void logout()}
-            >
-              {loggingOut ? common.signingOut : common.signOut}
-            </Button>
-          </Container>
-        </Toolbar>
-      </AppBar>
-      <Container component="main" maxWidth="lg" sx={{ py: { xs: 4, md: 6 } }}>
+    <>
+      <SiteHeader locale={locale} homeHref={APP_ROUTES.dashboard}>
+        <Button
+          component={Link}
+          href={APP_ROUTES.settings}
+          color="inherit"
+          aria-label={common.settings}
+          startIcon={<SettingsOutlinedIcon />}
+          sx={collapsibleButton}
+        >
+          {label(common.settings)}
+        </Button>
+        <Button
+          color="inherit"
+          aria-label={loggingOut ? common.signingOut : common.signOut}
+          startIcon={loggingOut ? <CircularProgress size={18} /> : <LogoutRoundedIcon />}
+          disabled={loggingOut}
+          onClick={() => void logout()}
+          sx={collapsibleButton}
+        >
+          {label(loggingOut ? common.signingOut : common.signOut)}
+        </Button>
+      </SiteHeader>
+      <Container component="main" maxWidth="lg" sx={{ py: { xs: 4, md: 7 } }}>
         {children}
       </Container>
       <Snackbar
@@ -109,6 +93,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           {logoutError && errors[logoutError]}
         </Alert>
       </Snackbar>
-    </Box>
+    </>
   );
 }

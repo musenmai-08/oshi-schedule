@@ -36,8 +36,12 @@ test('チャンネルの登録から同期・停止・削除まで操作でき�
   await page.getByLabel('Resume playwright チャンネル').click();
   await page.getByLabel('Sync playwright チャンネル again').click();
   await expect(page.getByText('Successfully synced to Google Calendar.')).toBeVisible();
-  page.on('dialog', (dialog) => dialog.accept());
   await page.getByLabel('Remove playwright チャンネル').click();
+  const removal = page.getByRole('dialog', { name: 'Remove Channel' });
+  await removal.getByRole('button', { name: 'Cancel' }).click();
+  await expect(removal).not.toBeVisible();
+  await page.getByLabel('Remove playwright チャンネル').click();
+  await removal.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(page.getByText('Add your first channel')).toBeVisible();
 });
 

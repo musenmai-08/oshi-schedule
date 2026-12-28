@@ -29,11 +29,9 @@ const en = {
     signIn: 'Sign in with Google',
     agreement:
       'You must be at least 13 years old to use this service. By signing in, you agree to the Terms of Service and Privacy Policy.',
-    upcoming: 'Upcoming Stream',
-    youtubeLive: 'YouTube Live',
-    sampleTitle: 'A Summer Evening Live',
-    sampleDate: 'Jul 21, 8:00 PM — 9:00 PM',
-    sampleCalendar: 'Automatically added to your dedicated calendar',
+    sampleDays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+    sampleStreams: ['Gaming', 'Karaoke', 'Chat', 'Premiere', 'Live show'],
+    sampleCalendar: 'Example: streams added to your dedicated calendar',
     sampleUpdated: 'Updated hourly with the latest information',
   },
   dashboard: {
@@ -63,6 +61,7 @@ const en = {
     removeChannel: (title: string) => `Remove ${title}`,
     confirmRemove: (title: string) =>
       `Remove ${title}? Future events will be deleted from Google Calendar.`,
+    confirmRemoveAction: 'Remove',
     refresh: 'Refresh',
     handle: 'YouTube @handle',
     handleHelp: 'Enter the channel handle beginning with @, not the channel URL.',
@@ -128,6 +127,7 @@ const en = {
   },
   legal: {
     back: 'Back to Sign In',
+    contents: 'Contents',
     dates: (effective: string, updated: string) =>
       `Effective date: ${effective} · Last updated: ${updated}`,
   },
@@ -216,11 +216,9 @@ const ja = {
     signIn: 'Googleでログイン',
     agreement:
       '本サービスは13歳以上の方が利用できます。ログインすると、利用規約とプライバシーポリシーに同意したことになります。',
-    upcoming: '近日の配信予定',
-    youtubeLive: 'YouTube ライブ',
-    sampleTitle: '夏の夜のライブ配信',
-    sampleDate: '7月21日 20:00〜21:00',
-    sampleCalendar: '専用カレンダーに自動で追加',
+    sampleDays: ['月', '火', '水', '木', '金', '土', '日'],
+    sampleStreams: ['ゲーム', '歌枠', '雑談', 'プレミア公開', 'ライブ'],
+    sampleCalendar: '専用カレンダーに予定が入ったイメージ',
     sampleUpdated: '1時間ごとに最新情報に更新',
   },
   dashboard: {
@@ -250,6 +248,7 @@ const ja = {
     removeChannel: (title: string) => `「${title}」の登録を解除`,
     confirmRemove: (title: string) =>
       `「${title}」の登録を解除しますか？今後の配信予定はGoogle カレンダーから削除されます。`,
+    confirmRemoveAction: '登録を解除',
     refresh: '更新',
     handle: 'YouTubeの@ハンドル',
     handleHelp: 'チャンネルのURLではなく、@で始まるハンドルを入力してください。',
@@ -315,6 +314,7 @@ const ja = {
   },
   legal: {
     back: 'ログイン画面に戻る',
+    contents: '目次',
     dates: (effective: string, updated: string) => `制定日：${effective}・最終更新日：${updated}`,
   },
   errors: {

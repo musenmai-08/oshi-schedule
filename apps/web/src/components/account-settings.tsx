@@ -1,26 +1,21 @@
 'use client';
-import DeleteForeverOutlinedIcon from '@mui/icons-material/DeleteForeverOutlined';
 import ArrowBackRoundedIcon from '@mui/icons-material/ArrowBackRounded';
-import GoogleIcon from '@mui/icons-material/Google';
 import {
   Alert,
   Box,
   Button,
-  Card,
-  CardContent,
   Chip,
   CircularProgress,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
-  Divider,
   Stack,
   TextField,
   Typography,
 } from '@mui/material';
 import type { MeView } from '@oshi-schedule/shared';
-import { useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { apiClient } from '@/lib/api';
 import { errorMessageKey } from '@/lib/error-messages';
@@ -31,6 +26,7 @@ import { APP_ROUTES } from '@/lib/routes';
 import { publicEnv } from '@/lib/env';
 import { messages, type ErrorMessageKey } from '@/lib/messages';
 import { GOOGLE_BRANDED_BUTTON_SX } from './google-brand';
+import { GoogleMark } from './google-mark';
 import { useLocale } from './providers';
 
 export function AccountSettings() {
@@ -78,20 +74,20 @@ export function AccountSettings() {
   const me: MeView | null = connection.status === 'ready' ? connection.me : null;
   const connectionView = settingsConnectionView(connection, locale);
   return (
-    <Stack spacing={4} maxWidth={760}>
-      <Button
-        component={Link}
-        href={APP_ROUTES.dashboard}
-        startIcon={<ArrowBackRoundedIcon />}
-        sx={{ alignSelf: 'flex-start' }}
-      >
-        {copy.back}
-      </Button>
+    <Stack spacing={4} sx={{ maxWidth: 960 }}>
       <Box>
-        <Typography variant="h3" component="h1" sx={{ fontSize: { xs: '2rem', md: '2.6rem' } }}>
+        <Button
+          component={Link}
+          href={APP_ROUTES.dashboard}
+          startIcon={<ArrowBackRoundedIcon />}
+          sx={{ ml: -1.5, mb: 2, px: 1.5 }}
+        >
+          {copy.back}
+        </Button>
+        <Typography component="h1" variant="h1" sx={{ fontSize: { xs: '1.75rem', md: '2.5rem' } }}>
           {copy.title}
         </Typography>
-        <Typography color="text.secondary" mt={1}>
+        <Typography color="text.secondary" sx={{ mt: 1 }}>
           {copy.description}
         </Typography>
       </Box>
@@ -119,62 +115,57 @@ export function AccountSettings() {
           {connectionView.notice.message}
         </Alert>
       )}
-      <Card>
-        <CardContent>
-          <Stack spacing={2.5}>
-            <Stack direction="row" justifyContent="space-between" alignItems="center">
-              <Typography variant="h6">{copy.googleConnection}</Typography>
-              <Chip color={connectionView.chipColor} label={connectionView.chipLabel} />
-            </Stack>
-            <Divider />
-            <Box>
-              <Typography variant="caption" color="text.secondary">
-                {copy.email}
-              </Typography>
-              <Typography>{me?.email ?? copy.loading}</Typography>
-            </Box>
-            <Box>
-              <Typography variant="caption" color="text.secondary">
-                {copy.dedicatedCalendar}
-              </Typography>
-              <Typography>{connectionView.calendarLabel}</Typography>
-            </Box>
-            <Box>
-              <Typography variant="subtitle2">{common.calendarPermissionTitle}</Typography>
-              <Typography variant="body2" color="text.secondary" sx={{ lineHeight: 1.7 }}>
-                {common.calendarPermissionNotice}
-              </Typography>
-            </Box>
-            <Button
+      <Box>
+        <SettingsSection
+          title={copy.googleConnection}
+          aside={
+            <Chip
+              color={connectionView.chipColor}
+              label={connectionView.chipLabel}
+              size="small"
               variant="outlined"
-              startIcon={<GoogleIcon />}
-              onClick={() => void reconnect()}
-              sx={{ ...GOOGLE_BRANDED_BUTTON_SX, alignSelf: 'flex-start' }}
-            >
-              {common.reconnectGoogle}
-            </Button>
-          </Stack>
-        </CardContent>
-      </Card>
-      <Card sx={{ borderColor: '#ffc7d3' }}>
-        <CardContent>
-          <Stack spacing={2}>
-            <Typography variant="h6" color="error">
-              {copy.deletionTitle}
-            </Typography>
-            <Typography color="text.secondary">{copy.deletionDescription}</Typography>
-            <Button
-              color="error"
-              variant="outlined"
-              startIcon={<DeleteForeverOutlinedIcon />}
-              onClick={() => setOpen(true)}
-              sx={{ alignSelf: 'flex-start' }}
-            >
-              {copy.deleteAccount}
-            </Button>
-          </Stack>
-        </CardContent>
-      </Card>
+            />
+          }
+        >
+          <Box component="dl" sx={{ m: 0, display: 'grid', gap: 2.5 }}>
+            {[
+              [copy.email, me?.email ?? copy.loading],
+              [copy.dedicatedCalendar, connectionView.calendarLabel],
+            ].map(([term, value]) => (
+              <Box key={term}>
+                <Typography component="dt" variant="body2" color="text.secondary">
+                  {term}
+                </Typography>
+                <Typography component="dd" sx={{ m: 0, fontWeight: 500, overflowWrap: 'anywhere' }}>
+                  {value}
+                </Typography>
+              </Box>
+            ))}
+          </Box>
+          <Button
+            variant="outlined"
+            startIcon={<GoogleMark />}
+            onClick={() => void reconnect()}
+            sx={{ ...GOOGLE_BRANDED_BUTTON_SX, mt: 3 }}
+          >
+            {common.reconnectGoogle}
+          </Button>
+          <Typography variant="body2" sx={{ mt: 4, fontWeight: 700 }}>
+            {common.calendarPermissionTitle}
+          </Typography>
+          <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
+            {common.calendarPermissionNotice}
+          </Typography>
+        </SettingsSection>
+        <SettingsSection title={copy.deletionTitle}>
+          <Typography variant="body2" color="text.secondary">
+            {copy.deletionDescription}
+          </Typography>
+          <Button color="error" variant="outlined" onClick={() => setOpen(true)} sx={{ mt: 3 }}>
+            {copy.deleteAccount}
+          </Button>
+        </SettingsSection>
+      </Box>
       <Dialog open={open} onClose={() => !busy && setOpen(false)} fullWidth maxWidth="sm">
         <DialogTitle>{copy.confirmTitle}</DialogTitle>
         <DialogContent>
@@ -210,5 +201,41 @@ export function AccountSettings() {
         </DialogActions>
       </Dialog>
     </Stack>
+  );
+}
+
+function SettingsSection({
+  title,
+  aside,
+  children,
+}: {
+  title: string;
+  aside?: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <Box
+      component="section"
+      sx={{
+        display: 'grid',
+        gridTemplateColumns: { xs: 'minmax(0, 1fr)', md: '260px minmax(0, 1fr)' },
+        gap: { xs: 3, md: 6 },
+        py: { xs: 4, md: 5 },
+        borderTop: '1px solid',
+        borderColor: 'divider',
+      }}
+    >
+      <Stack
+        direction={{ xs: 'row', md: 'column' }}
+        spacing={1.5}
+        sx={{ alignItems: { xs: 'center', md: 'flex-start' } }}
+      >
+        <Typography component="h2" variant="h2">
+          {title}
+        </Typography>
+        {aside}
+      </Stack>
+      <Box>{children}</Box>
+    </Box>
   );
 }

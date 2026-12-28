@@ -1,20 +1,24 @@
 'use client';
 
-import { Button, Container, Stack, Typography } from '@mui/material';
+import { Button } from '@mui/material';
 import { useLocale } from '@/components/providers';
+import { StatusPage } from '@/components/status-page';
 import { messages } from '@/lib/messages';
 
 export default function AppError({ reset }: { reset: () => void }) {
-  const { common, errors } = messages[useLocale()];
+  const locale = useLocale();
+  const { common, errors } = messages[locale];
   return (
-    <Container component="main" maxWidth="sm" sx={{ py: 6 }}>
-      <Stack spacing={2} alignItems="flex-start">
-        <Typography component="h1" variant="h4">
-          {errors.unexpectedTitle}
-        </Typography>
-        <Typography role="alert">{errors.unexpected}</Typography>
-        <Button onClick={reset}>{common.retry}</Button>
-      </Stack>
-    </Container>
+    <StatusPage
+      locale={locale}
+      title={errors.unexpectedTitle}
+      message={errors.unexpected}
+      alert
+      action={
+        <Button variant="contained" onClick={reset}>
+          {common.retry}
+        </Button>
+      }
+    />
   );
 }

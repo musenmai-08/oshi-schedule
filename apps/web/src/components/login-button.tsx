@@ -1,5 +1,4 @@
 'use client';
-import GoogleIcon from '@mui/icons-material/Google';
 import { Alert, Button, Stack } from '@mui/material';
 import { useState } from 'react';
 import { createSupabaseBrowserClient } from '@/lib/supabase/client';
@@ -9,6 +8,7 @@ import { APP_ROUTES, DEMO_AUTH_COOKIE } from '@/lib/routes';
 import { errorMessageKey } from '@/lib/error-messages';
 import { messages, type ErrorMessageKey } from '@/lib/messages';
 import { GOOGLE_BRANDED_BUTTON_SX } from './google-brand';
+import { GoogleMark } from './google-mark';
 import { useLocale } from './providers';
 
 export function LoginButton({ label, oauthFailed }: { label: string; oauthFailed: boolean }) {
@@ -34,8 +34,8 @@ export function LoginButton({ label, oauthFailed }: { label: string; oauthFailed
         onClick={login}
         variant="outlined"
         size="large"
-        startIcon={<GoogleIcon />}
-        sx={GOOGLE_BRANDED_BUTTON_SX}
+        startIcon={<GoogleMark />}
+        sx={{ ...GOOGLE_BRANDED_BUTTON_SX, minHeight: 52, minWidth: 260, alignSelf: 'flex-start' }}
       >
         {label}
       </Button>
