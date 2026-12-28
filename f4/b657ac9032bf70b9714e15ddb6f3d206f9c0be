@@ -1,0 +1,70 @@
+apps/web/src/app/icon.svg
+  s_201cbe8d863a4f::t_72d614909287e7 1
+apps/web/src/components/legal-document.tsx
+  s_201cbe8d863a4f::t_72d614909287e7 2,12,23,26-29,34,38-67,70,74-79,85-117
+apps/web/src/components/language-switch.tsx
+  s_201cbe8d863a4f::t_72d614909287e7 1,6-7,11,14,17,23,25-38,40-41,43
+apps/web/src/components/site-header.tsx
+  s_201cbe8d863a4f::t_5f27d257be8fdc 32,34
+  s_201cbe8d863a4f::t_72d614909287e7 1-31,33,35-43
+apps/web/src/components/week-program.tsx
+  s_201cbe8d863a4f::t_e2d2165aa8d8b2 115-117
+  s_201cbe8d863a4f::t_72d614909287e7 1-114,118-135
+apps/web/src/components/login-button.tsx
+  s_201cbe8d863a4f::t_72d614909287e7 11,37-38
+e2e/dashboard.spec.ts
+  s_201cbe8d863a4f::t_72d614909287e7 40-44
+apps/web/src/app/globals.css
+  s_201cbe8d863a4f::t_5f27d257be8fdc 13
+  s_201cbe8d863a4f::t_72d614909287e7 16-17,28-31,33-49
+apps/web/src/components/app-shell.tsx
+  s_201cbe8d863a4f::t_72d614909287e7 15,18-19,45-47,49-54,56-79,96
+  s_201cbe8d863a4f::t_e2d2165aa8d8b2 4
+  s_201cbe8d863a4f::t_5f27d257be8fdc 48
+apps/web/src/components/providers.tsx
+  s_201cbe8d863a4f::t_72d614909287e7 5,14-18,20,22-27,31-38,42-48,50,55-56
+  s_201cbe8d863a4f::t_e2d2165aa8d8b2 39-41,53-54
+apps/web/src/app/not-found.tsx
+  s_201cbe8d863a4f::t_72d614909287e7 1,3,9-10,12-17,20-21
+apps/web/src/app/error.tsx
+  s_201cbe8d863a4f::t_72d614909287e7 3,5,9-10,12-22
+apps/web/src/components/account-settings.tsx
+  s_201cbe8d863a4f::t_72d614909287e7 18,29,77,79-87,90,118-125,127-168,206-239
+  s_201cbe8d863a4f::t_22d1b080a3ee10 240-241
+apps/web/src/app/layout.tsx
+  s_201cbe8d863a4f::t_72d614909287e7 2,8-14,22,25
+apps/web/src/components/google-mark.tsx
+  s_201cbe8d863a4f::t_72d614909287e7 1-23
+apps/web/src/components/dashboard.tsx
+  s_201cbe8d863a4f::t_b31ebc2091b585 304,448
+  s_201cbe8d863a4f::t_72d614909287e7 14,21,46,53-62,86-87,239-247,257-264,297-303,305-311,313-330,332-333,335-340,342-345,348,351-383,385-394,396-447,450-526,528-565,591-593,600-623
+  s_201cbe8d863a4f::t_e2d2165aa8d8b2 594-599
+apps/web/src/components/brand.tsx
+  s_201cbe8d863a4f::t_72d614909287e7 1-5,10-19,21-26
+  s_201cbe8d863a4f::t_5f27d257be8fdc 6-9,20
+apps/web/src/components/status-page.tsx
+  s_201cbe8d863a4f::t_72d614909287e7 1-39
+apps/web/src/app/page.tsx
+  s_201cbe8d863a4f::t_b31ebc2091b585 49-53
+  s_201cbe8d863a4f::t_72d614909287e7 1,4-5,15-16,19-41,43-46,48,54-57,60-102
+apps/web/src/lib/design-tokens.ts
+  s_201cbe8d863a4f::t_72d614909287e7 1-15
+apps/web/src/lib/messages.ts
+  s_201cbe8d863a4f::t_72d614909287e7 32-34,64,130,219-221,251,317
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "f4b657ac9032bf70b9714e15ddb6f3d206f9c0be",
+  "prompts": {},
+  "sessions": {
+    "s_201cbe8d863a4f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "7b7111a1-ac05-410a-930a-0d88540d019a",
+        "model": "claude-opus-5-6"
+      },
+      "human_author": "tezuka.genki <tezuka.genki@gmail.com>"
+    }
+  }
+}
