@@ -1,0 +1,32 @@
+apps/web/src/lib/supabase/cookie-options.ts
+  s_3a50bad78ea1cd::t_a4b40f89b89155 1-3
+apps/web/src/lib/security-headers.ts
+  s_3a50bad78ea1cd::t_a9abfcd04e157f 28-29
+apps/web/src/lib/supabase/client.ts
+  s_3a50bad78ea1cd::t_a4b40f89b89155 4,9
+  s_3a50bad78ea1cd::t_a9abfcd04e157f 8,10
+apps/web/src/lib/supabase/cookie-options.test.ts
+  s_3a50bad78ea1cd::t_a4b40f89b89155 1-9
+apps/web/src/lib/supabase/server.ts
+  s_3a50bad78ea1cd::t_a4b40f89b89155 4,10
+apps/web/src/middleware.ts
+  s_3a50bad78ea1cd::t_a4b40f89b89155 5,29
+apps/web/src/lib/security-headers.test.ts
+  s_3a50bad78ea1cd::t_a9abfcd04e157f 33
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "11b4f6813447a246e5be00ce65592594826f58b2",
+  "prompts": {},
+  "sessions": {
+    "s_3a50bad78ea1cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019f7f00-59c1-7661-b2dc-162f42234483",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "tezuka.genki <tezuka.genki@gmail.com>"
+    }
+  }
+}
