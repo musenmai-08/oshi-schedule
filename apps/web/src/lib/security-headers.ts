@@ -25,6 +25,8 @@ export function buildSecurityHeaders(options: SecurityHeaderOptions) {
   ];
   if (!options.production) return headers;
 
+  headers.push({ key: 'Strict-Transport-Security', value: 'max-age=31536000' });
+
   const connectSources = [
     "'self'",
     ...new Set([origin(options.apiUrl), origin(options.supabaseUrl)].filter(Boolean)),

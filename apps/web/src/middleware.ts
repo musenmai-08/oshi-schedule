@@ -2,6 +2,7 @@ import { createServerClient } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
 import { APP_ROUTES, DEMO_AUTH_COOKIE } from '@/lib/routes';
 import { publicEnv, requireSupabasePublicEnv } from '@/lib/env';
+import { authCookieOptions } from '@/lib/supabase/cookie-options';
 
 const redirectWithoutCache = (path: string, request: NextRequest) => {
   const response = NextResponse.redirect(new URL(path, request.url));
@@ -25,6 +26,7 @@ export async function middleware(request: NextRequest) {
   const env = requireSupabasePublicEnv();
   let response = NextResponse.next({ request });
   const supabase = createServerClient(env.supabaseUrl, env.supabasePublishableKey, {
+    cookieOptions: authCookieOptions(process.env.NODE_ENV === 'production'),
     cookies: {
       getAll: () => request.cookies.getAll(),
       setAll: (cookies) => {

@@ -30,6 +30,6 @@ describe('Web security headers', () => {
     expect(csp).toContain("connect-src 'self' https://api.example.com https://project.supabase.co");
     expect(csp).not.toContain('unsafe-eval');
     expect(csp).not.toMatch(/(?:^|\s)\*(?:\s|;|$)/);
-    expect(headers).not.toHaveProperty('strict-transport-security');
+    expect(headers['strict-transport-security']).toBe('max-age=31536000');
   });
 });
