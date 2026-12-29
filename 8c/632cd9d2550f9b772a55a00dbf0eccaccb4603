@@ -1,0 +1,21 @@
+apps/web/package.json
+  s_3a50bad78ea1cd::t_95dfc09997cb26 23
+pnpm-lock.yaml
+  s_3a50bad78ea1cd::t_056fc46a4d76ef 167,178-179,1220-1221,1223-1224,1229-1230,1235-1236,1241-1242,1247-1248,1253-1254,1259-1260,1265-1266,2459-2460,3953,3957,4040,4042,4045,4048,4051,4054,4057,4060,4063,5297,5299,5307-5314
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "8c632cd9d2550f9b772a55a00dbf0eccaccb4603",
+  "prompts": {},
+  "sessions": {
+    "s_3a50bad78ea1cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019f7f00-59c1-7661-b2dc-162f42234483",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "tezuka.genki <tezuka.genki@gmail.com>"
+    }
+  }
+}
