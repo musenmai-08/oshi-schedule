@@ -43,11 +43,11 @@ jobs:
       CDK_CONTEXT_JSON: ${{ vars.PRODUCTION_SERVERLESS_CDK_CONTEXT_JSON }}
       AMPLIFY_APP_ID: ${{ vars.PRODUCTION_AMPLIFY_APP_ID }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with: { version: 9.15.9 }
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 22.23.1, cache: pnpm, package-manager-cache: false }
       - run: pnpm install --frozen-lockfile
       - name: Verify separately approved migration attestation
@@ -64,7 +64,7 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MIGRATION_RUN_ID" --jq .path)" = '.github/workflows/migrate-production.yml'
           gh run download "$MIGRATION_RUN_ID" --repo "$GITHUB_REPOSITORY" --name production-migration-attestation --dir "$work"
           node scripts/database/migration-state.mjs verify "$work/unused.csv" "$work/production-migration-attestation.json" "$GITHUB_SHA"
-      - uses: aws-actions/configure-aws-credentials@v6.2.3
+      - uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
         with:
           aws-region: ${{ env.AWS_REGION }}
           role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}

@@ -32,14 +32,14 @@ jobs:
       AWS_MIGRATION_ROLE_ARN: ${{ vars.PRODUCTION_DATABASE_MIGRATION_ROLE_ARN }}
       DATABASE_MIGRATION_URL_SECRET_ARN: ${{ vars.PRODUCTION_DATABASE_MIGRATION_URL_SECRET_ARN }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with: { persist-credentials: false }
-      - uses: pnpm/action-setup@v6
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6
         with: { version: 9.15.9 }
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         with: { node-version: 22.23.1, cache: pnpm, package-manager-cache: false }
       - run: pnpm install --frozen-lockfile
-      - uses: aws-actions/configure-aws-credentials@v6.2.3
+      - uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
         with:
           aws-region: ${{ env.AWS_REGION }}
           role-to-assume: ${{ env.AWS_MIGRATION_ROLE_ARN }}
@@ -63,7 +63,7 @@ jobs:
             sh -c 'psql "$DATABASE_URL" --no-psqlrc --set ON_ERROR_STOP=1 --csv --command "SELECT migration_name, checksum FROM app._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name" > /work/state.csv'
           node scripts/database/migration-state.mjs create "$work/state.csv" "$work/manifest.json" "$GITHUB_SHA"
           cp "$work/manifest.json" "$RUNNER_TEMP/production-migration-attestation.json"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: production-migration-attestation
           path: ${{ runner.temp }}/production-migration-attestation.json
