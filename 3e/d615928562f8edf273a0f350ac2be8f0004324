@@ -1,0 +1,29 @@
+.github/workflows/backup-production.yml
+  s_3a50bad78ea1cd::t_a3c46ee0f29abf 27,29
+.github/workflows/deploy-production.yml
+  s_3a50bad78ea1cd::t_a3c46ee0f29abf 46,48,50,67
+.github/workflows/ci.yml
+  s_3a50bad78ea1cd::t_a3c46ee0f29abf 50,53,56,98,115,118,121,131
+scripts/aws/action-pinning.test.mjs
+  s_3a50bad78ea1cd::t_e02c663e49f1f1 1-14
+.github/workflows/connect-production-amplify.yml
+  s_3a50bad78ea1cd::t_a3c46ee0f29abf 27,29
+.github/workflows/migrate-production.yml
+  s_3a50bad78ea1cd::t_a3c46ee0f29abf 35,37,39,42,66
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "3ed615928562f8edf273a0f350ac2be8f0004324",
+  "prompts": {},
+  "sessions": {
+    "s_3a50bad78ea1cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019f7f00-59c1-7661-b2dc-162f42234483",
+        "model": "gpt-6.1-terra"
+      },
+      "human_author": "tezuka.genki <tezuka.genki@gmail.com>"
+    }
+  }
+}
