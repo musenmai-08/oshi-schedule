@@ -64,7 +64,7 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$MIGRATION_RUN_ID" --jq .path)" = '.github/workflows/migrate-production.yml'
           gh run download "$MIGRATION_RUN_ID" --repo "$GITHUB_REPOSITORY" --name production-migration-attestation --dir "$work"
           node scripts/database/migration-state.mjs verify "$work/unused.csv" "$work/production-migration-attestation.json" "$GITHUB_SHA"
-      - uses: aws-actions/configure-aws-credentials@e6de054238d6b7531b4efff3b6587d9aade6a06c # v6.2.3
+      - uses: aws-actions/configure-aws-credentials@789683517d297d8e6dae7a179e3ab5483a61a739 # v6.3.3
         with:
           aws-region: ${{ env.AWS_REGION }}
           role-to-assume: ${{ env.AWS_DEPLOY_ROLE_ARN }}
