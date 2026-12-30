@@ -262,9 +262,8 @@ export class ServerlessOshiScheduleStack extends Stack {
     const databaseUrlSecretArn =
       config.databaseUrlSecretArn ??
       `arn:aws:secretsmanager:${config.region}:${config.account ?? '000000000000'}:secret:${resourcePrefix}/app/database-runtime-url-000000`;
-    const databaseMigrationUrlSecretArn =
-      config.databaseMigrationUrlSecretArn ??
-      `arn:aws:secretsmanager:${config.region}:${config.account ?? '000000000000'}:secret:${resourcePrefix}/app/database-migration-url-000000`;
+    const databaseBackupUrlSecretArn =
+      `arn:aws:secretsmanager:${config.region}:${config.account ?? '000000000000'}:secret:${resourcePrefix}/app/database-backup-url-??????`;
     const allowedEmailsName = `/${resourcePrefix}/runtime/allowed-emails`;
     const secretEnvironment = {
       DATABASE_URL_SECRET_ARN: databaseUrlSecretArn,
@@ -547,14 +546,21 @@ export class ServerlessOshiScheduleStack extends Stack {
     // GitHub OIDC role must never receive delete permissions.
     backupRole.addToPolicy(
       new iam.PolicyStatement({
-        actions: ['s3:PutObject', 's3:GetObject'],
+        actions: ['s3:GetObject'],
         resources: [backupBucket.arnForObjects('database/*')],
       }),
     );
     backupRole.addToPolicy(
       new iam.PolicyStatement({
+        actions: ['s3:PutObject'],
+        resources: [backupBucket.arnForObjects('database/*')],
+        conditions: { StringEquals: { 's3:if-none-match': '*' } },
+      }),
+    );
+    backupRole.addToPolicy(
+      new iam.PolicyStatement({
         actions: ['secretsmanager:GetSecretValue'],
-        resources: [databaseMigrationUrlSecretArn],
+        resources: [databaseBackupUrlSecretArn],
       }),
     );
 

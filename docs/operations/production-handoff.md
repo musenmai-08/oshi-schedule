@@ -2,6 +2,14 @@
 
 AWSの稼働環境は `oshi-schedule-production` のみ。デプロイは[正式手順](deployment.md)、データ保全は[バックアップ運用](backup-and-recovery.md)を参照する。
 
+## 2026-12-30 セキュリティ強化
+
+- Next.js 15.5.31、Secure Cookie/HSTS、Dependabotは本番Web job 6で反映済み。全外部GitHub ActionをSHA固定した。
+- main上の `556530d` / `00bb0db` はHttpOnlyのサーバー管理セッション（旧Cookie失効、Google token保存前除去、同一originの認証API proxy）と、依存修正版およびHigh/Critical必須audit gate。CI `52747045654` は成功。Web本番反映と実Googleログイン受入は未実施。既存利用者は再ログインが必要。
+- GitHubのproduction-amplify/infra/migrationはmain限定・所有者承認必須・管理者bypass禁止、production-backupは日次自動実行を維持するmain限定。mainはPR・validate/e2e必須、force push/削除禁止、管理者にも適用。
+- バックアップ分離は[切替手順](backup-and-recovery.md)を参照。AWS SSO期限切れのため実DB role/Secret作成・IAM deploy・バックアップ受入は未実施。旧workflowは維持。
+- Supabase管理CLI未認証。production Email provider無効化と旧projectの鍵/保存要件判断は運営者確認待ち。
+
 2026-12-03に、本番のruntime資格情報不整合を復旧した。期限超過YouTube API DataはDBと運用S3バックアップから除去し、定期同期とretentionの再開を確認した。旧Sync DLQは再投入せず、既存の保持期間による失効を待つ。
 
 ## 2026-12-03 staging廃止

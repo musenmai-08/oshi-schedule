@@ -635,7 +635,10 @@ describe('ServerlessOshiScheduleStack', () => {
     expect(backupPolicy).toBeDefined();
     expect(backupPolicy).toContain('s3:PutObject');
     expect(backupPolicy).toContain('s3:GetObject');
+    expect(backupPolicy).toContain('s3:if-none-match');
     expect(backupPolicy).not.toContain('s3:DeleteObject');
+    expect(backupPolicy).toContain('app/database-backup-url-??????');
+    expect(backupPolicy).not.toContain('app/database-migration-url');
   });
 
   it('pins every production GitHub role to an immutable repository-ID environment subject', () => {
