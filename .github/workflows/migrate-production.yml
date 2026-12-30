@@ -63,7 +63,7 @@ jobs:
             sh -c 'psql "$DATABASE_URL" --no-psqlrc --set ON_ERROR_STOP=1 --csv --command "SELECT migration_name, checksum FROM app._prisma_migrations WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL ORDER BY migration_name" > /work/state.csv'
           node scripts/database/migration-state.mjs create "$work/state.csv" "$work/manifest.json" "$GITHUB_SHA"
           cp "$work/manifest.json" "$RUNNER_TEMP/production-migration-attestation.json"
-      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: production-migration-attestation
           path: ${{ runner.temp }}/production-migration-attestation.json
