@@ -1,0 +1,44 @@
+scripts/database/provision-production-backup-reader.mjs
+  s_3a50bad78ea1cd::t_f31b569bb045ad 1-4,8-16,22-26,58,71-81,85-87,93-94,109,126-127,134-135
+  s_3a50bad78ea1cd::t_dfa4d0664a2b90 5-7
+  s_3a50bad78ea1cd::t_39d8dee4475b04 137-138
+  s_3a50bad78ea1cd::t_9367ff7f8d83f8 17-21,27-57,59-70,82-84,88-92,95-108,110-125,128-133,136,139-140
+  s_3a50bad78ea1cd::t_24defbf5a69e31 141-143
+  s_3a50bad78ea1cd::t_1d885ee60598fe 144-146
+infra/test/serverless-stack.test.ts
+  s_3a50bad78ea1cd::t_fd60496e105b5d 638
+  s_3a50bad78ea1cd::t_7dcb0b146b84e4 640-641
+prisma/backup-reader-role.sql
+  s_3a50bad78ea1cd::t_7dcb0b146b84e4 1-18,20,22-23,25-28
+  s_3a50bad78ea1cd::t_fb1713a1b3c5af 19,21,24
+docs/operations/production-handoff.md
+  s_3a50bad78ea1cd::t_acb66d08cac452 5-12
+docs/operations/backup-and-recovery.md
+  s_3a50bad78ea1cd::t_acb66d08cac452 16-23
+infra/lib/serverless-stack.ts
+  s_3a50bad78ea1cd::t_7dcb0b146b84e4 265-266,563
+  s_3a50bad78ea1cd::t_fd60496e105b5d 549,553-557
+  s_3a50bad78ea1cd::t_179c4a26a9614d 558-559
+scripts/aws/production-workflow-contract.test.mjs
+  s_3a50bad78ea1cd::t_fd60496e105b5d 53-54
+  s_3a50bad78ea1cd::t_7dcb0b146b84e4 44-45
+.github/workflows/backup-production.yml
+  s_3a50bad78ea1cd::t_fd60496e105b5d 70-71,75-76
+  s_3a50bad78ea1cd::t_7dcb0b146b84e4 24,36,47,51
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "26871f37c7ca7ef410c57c777cbd3dd67e0c55a7",
+  "prompts": {},
+  "sessions": {
+    "s_3a50bad78ea1cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019f7f00-59c1-7661-b2dc-162f42234483",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "tezuka.genki <tezuka.genki@gmail.com>"
+    }
+  }
+}
