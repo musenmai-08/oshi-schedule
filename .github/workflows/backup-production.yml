@@ -21,7 +21,7 @@ jobs:
     env:
       AWS_REGION: ${{ vars.AWS_REGION }}
       AWS_BACKUP_ROLE_ARN: ${{ vars.PRODUCTION_DATABASE_BACKUP_ROLE_ARN }}
-      DATABASE_MIGRATION_URL_SECRET_ARN: ${{ vars.PRODUCTION_DATABASE_MIGRATION_URL_SECRET_ARN }}
+      DATABASE_BACKUP_URL_SECRET_NAME: oshi-schedule-production/app/database-backup-url
       BACKUP_BUCKET: ${{ vars.PRODUCTION_DATABASE_BACKUP_BUCKET }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -33,7 +33,7 @@ jobs:
           role-session-name: oshi-schedule-backup-${{ github.run_id }}
       - name: Validate non-secret configuration
         run: |
-          for name in AWS_REGION AWS_BACKUP_ROLE_ARN DATABASE_MIGRATION_URL_SECRET_ARN BACKUP_BUCKET; do
+          for name in AWS_REGION AWS_BACKUP_ROLE_ARN DATABASE_BACKUP_URL_SECRET_NAME BACKUP_BUCKET; do
             test -n "${!name}" || { echo "Missing backup configuration: $name" >&2; exit 1; }
           done
       - name: Dump app schema and upload encrypted backup
@@ -44,11 +44,11 @@ jobs:
           trap 'rm -rf "$work"; unset DATABASE_URL PSQL_DATABASE_URL BACKUP_DATABASE_URL' EXIT
           DATABASE_URL="$(aws secretsmanager get-secret-value \
             --region "$AWS_REGION" \
-            --secret-id "$DATABASE_MIGRATION_URL_SECRET_ARN" \
+            --secret-id "$DATABASE_BACKUP_URL_SECRET_NAME" \
             --query SecretString \
             --output text)"
           test -n "$DATABASE_URL" && test "$DATABASE_URL" != None || {
-            echo 'Database migration URL is unavailable' >&2
+            echo 'Database backup reader URL is unavailable' >&2
             exit 1
           }
           echo "::add-mask::$DATABASE_URL"
@@ -67,12 +67,12 @@ jobs:
           node scripts/database/migration-state.mjs create-backup \
             "$work/state.csv" "$work/migrations.json" "$GITHUB_SHA" "$work/retention.json" "$work/app.dump" "$prefix.dump"
           dump_sha="$(node -p 'require(process.argv[1]).backup.dump.sha256' "$work/migrations.json")"
-          aws s3 cp "$work/app.dump" "s3://$BACKUP_BUCKET/$prefix.dump" \
-            --only-show-errors --sse AES256 --checksum-algorithm SHA256 --metadata "sha256=$dump_sha"
+          aws s3api put-object --bucket "$BACKUP_BUCKET" --key "$prefix.dump" --body "$work/app.dump" \
+            --if-none-match '*' --server-side-encryption AES256 --checksum-algorithm SHA256 --metadata "sha256=$dump_sha" >/dev/null
           aws s3api head-object --bucket "$BACKUP_BUCKET" --key "$prefix.dump" --checksum-mode ENABLED \
             --output json > "$work/dump-head.json"
           node scripts/database/migration-state.mjs bind-backup-dump "$work/dump-head.json" "$work/migrations.json"
-          aws s3 cp "$work/migrations.json" "s3://$BACKUP_BUCKET/$prefix.migrations.json" \
-            --only-show-errors --sse AES256
+          aws s3api put-object --bucket "$BACKUP_BUCKET" --key "$prefix.migrations.json" --body "$work/migrations.json" \
+            --if-none-match '*' --server-side-encryption AES256 >/dev/null
           aws s3api head-object --bucket "$BACKUP_BUCKET" --key "$prefix.migrations.json" \
             --query '{size:ContentLength,encryption:ServerSideEncryption}' --output json
