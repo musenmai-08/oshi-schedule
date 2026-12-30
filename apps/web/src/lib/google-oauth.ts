@@ -1,4 +1,3 @@
-import type { SupabaseClient } from '@supabase/supabase-js';
 import { GOOGLE_OAUTH_REQUEST_SCOPES } from '@oshi-schedule/shared';
 import { APP_ROUTES } from './routes';
 
@@ -14,10 +13,9 @@ export function googleOAuthOptions(origin: string) {
   } as const;
 }
 
-export async function startGoogleOAuth(client: SupabaseClient, origin: string) {
-  const { error } = await client.auth.signInWithOAuth({
-    provider: 'google',
-    options: googleOAuthOptions(origin),
-  });
-  if (error) throw error;
+export async function startGoogleOAuth() {
+  const response = await fetch('/auth/start', { method: 'POST', cache: 'no-store' });
+  if (!response.ok) throw new Error('Could not start Google OAuth');
+  const { url } = await response.json();
+  window.location.assign(url);
 }

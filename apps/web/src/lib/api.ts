@@ -26,19 +26,15 @@ export class ApiNetworkError extends Error {
   }
 }
 
-async function sessionToken() {
-  if (publicEnv.demoMode) return 'demo-token';
-  const { createSupabaseBrowserClient } = await import('./supabase/client');
-  const { data } = await createSupabaseBrowserClient().auth.getSession();
-  return data.session?.access_token ?? null;
-}
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = await sessionToken();
-  const response = await fetch(`${publicEnv.apiUrl}${path}`, {
+  const url = publicEnv.demoMode
+    ? `${publicEnv.apiUrl}${path}`
+    : path.replace(/^\/api\/v1\//, '/api/session/');
+  const response = await fetch(url, {
     ...init,
     headers: {
       'content-type': 'application/json',
-      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      ...(publicEnv.demoMode ? { authorization: 'Bearer demo-token' } : {}),
       ...init.headers,
     },
   }).catch((cause: unknown) => {

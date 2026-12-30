@@ -5,8 +5,7 @@ import { Alert, Box, Button, CircularProgress, Container, Snackbar } from '@mui/
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { type ReactNode, useRef, useState } from 'react';
-import { signOutSession } from '@/lib/auth-actions';
-import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import { signOutOnServer } from '@/lib/auth-actions';
 import { APP_ROUTES, DEMO_AUTH_COOKIE } from '@/lib/routes';
 import { publicEnv } from '@/lib/env';
 import { errorMessageKey } from '@/lib/error-messages';
@@ -30,8 +29,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       if (publicEnv.demoMode) {
         document.cookie = `${DEMO_AUTH_COOKIE}=; Path=/; Max-Age=0; SameSite=Lax`;
       } else {
-        const supabase = createSupabaseBrowserClient();
-        await signOutSession(() => supabase.auth.signOut());
+        await signOutOnServer();
       }
       router.replace(APP_ROUTES.root);
       router.refresh();

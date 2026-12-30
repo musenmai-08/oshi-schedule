@@ -45,7 +45,6 @@ import {
 import { startGoogleOAuth } from '@/lib/google-oauth';
 import { COLORS, OSHI_COLORS, oshiColor } from '@/lib/design-tokens';
 import { APP_ROUTES } from '@/lib/routes';
-import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { publicEnv } from '@/lib/env';
 import { messages, type ErrorMessageKey } from '@/lib/messages';
 import { useLocale } from './providers';
@@ -124,7 +123,7 @@ export function Dashboard({
       return;
     }
     try {
-      await startGoogleOAuth(createSupabaseBrowserClient(), window.location.origin);
+      await startGoogleOAuth();
     } catch (caught) {
       setError(errorMessageKey(caught, 'reconnectFailed'));
     }

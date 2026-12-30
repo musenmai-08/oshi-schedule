@@ -1,7 +1,6 @@
 'use client';
 import { Alert, Button, Stack } from '@mui/material';
 import { useState } from 'react';
-import { createSupabaseBrowserClient } from '@/lib/supabase/client';
 import { startGoogleOAuth } from '@/lib/google-oauth';
 import { publicEnv } from '@/lib/env';
 import { APP_ROUTES, DEMO_AUTH_COOKIE } from '@/lib/routes';
@@ -22,7 +21,7 @@ export function LoginButton({ label, oauthFailed }: { label: string; oauthFailed
       return;
     }
     try {
-      await startGoogleOAuth(createSupabaseBrowserClient(), window.location.origin);
+      await startGoogleOAuth();
     } catch (caught) {
       setError(errorMessageKey(caught, 'signInFailed'));
     }

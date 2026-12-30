@@ -21,7 +21,7 @@ import { apiClient } from '@/lib/api';
 import { errorMessageKey } from '@/lib/error-messages';
 import { settingsConnectionView, type GoogleConnectionState } from '@/lib/google-connection';
 import { startGoogleOAuth } from '@/lib/google-oauth';
-import { createSupabaseBrowserClient } from '@/lib/supabase/client';
+import { signOutOnServer } from '@/lib/auth-actions';
 import { APP_ROUTES } from '@/lib/routes';
 import { publicEnv } from '@/lib/env';
 import { messages, type ErrorMessageKey } from '@/lib/messages';
@@ -54,7 +54,7 @@ export function AccountSettings() {
       return;
     }
     try {
-      await startGoogleOAuth(createSupabaseBrowserClient(), window.location.origin);
+      await startGoogleOAuth();
     } catch (caught) {
       setError(errorMessageKey(caught, 'reconnectFailed'));
     }
@@ -63,7 +63,7 @@ export function AccountSettings() {
     setBusy(true);
     try {
       await apiClient.deleteAccount();
-      if (!publicEnv.demoMode) await createSupabaseBrowserClient().auth.signOut();
+      if (!publicEnv.demoMode) await signOutOnServer();
       window.location.href = '/';
     } catch (caught) {
       setError(errorMessageKey(caught, 'deleteAccountFailed'));

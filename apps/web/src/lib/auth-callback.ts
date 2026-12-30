@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { APP_ROUTES } from './routes';
+import { noStoreHeaders } from './server-auth-request';
 
 interface CallbackSession {
   access_token: string;
@@ -16,12 +17,14 @@ interface AuthCallbackDependencies {
 }
 
 export async function handleAuthCallback(request: Request, dependencies: AuthCallbackDependencies) {
+  const redirect = (destination: URL) =>
+    NextResponse.redirect(destination, { headers: noStoreHeaders });
   const code = new URL(request.url).searchParams.get('code');
   const oauthFailure = new URL(`${APP_ROUTES.root}?error=oauth`, dependencies.webOrigin);
-  if (!code) return NextResponse.redirect(oauthFailure);
+  if (!code) return redirect(oauthFailure);
 
   const result = await dependencies.exchangeCodeForSession(code).catch(() => null);
-  if (!result || result.error || !result.data.session) return NextResponse.redirect(oauthFailure);
+  if (!result || result.error || !result.data.session) return redirect(oauthFailure);
 
   const session = result.data.session;
   const destination = new URL(APP_ROUTES.dashboard, dependencies.webOrigin);
@@ -54,5 +57,5 @@ export async function handleAuthCallback(request: Request, dependencies: AuthCal
       );
     }
   } else destination.searchParams.set('setup', 'reauth');
-  return NextResponse.redirect(destination);
+  return redirect(destination);
 }
