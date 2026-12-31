@@ -1,0 +1,24 @@
+docs/operations/github-actions.md
+  s_3a50bad78ea1cd::t_b3ddb2352985d5 11
+docs/operations/backup-and-recovery.md
+  s_3a50bad78ea1cd::t_b3ddb2352985d5 16,22,24
+docs/operations/production-handoff.md
+  s_3a50bad78ea1cd::t_93476ec8b152e5 15
+  s_3a50bad78ea1cd::t_b3ddb2352985d5 8,10-14,16
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "343914e2dc5520f4241dda9e264bb0741b854daa",
+  "prompts": {},
+  "sessions": {
+    "s_3a50bad78ea1cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019f7f00-59c1-7661-b2dc-162f42234483",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "tezuka.genki <tezuka.genki@gmail.com>"
+    }
+  }
+}
