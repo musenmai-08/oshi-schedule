@@ -1,0 +1,21 @@
+package.json
+  s_3a50bad78ea1cd::t_e90b706db9e9c2 19
+pnpm-lock.yaml
+  s_3a50bad78ea1cd::t_1fa87b2d2889da 16,2366-2367,3823,5246
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "585b62ede3fa9d7e4867ad39f8206d03690fe103",
+  "prompts": {},
+  "sessions": {
+    "s_3a50bad78ea1cd": {
+      "agent_id": {
+        "tool": "codex",
+        "id": "019f7f00-59c1-7661-b2dc-162f42234483",
+        "model": "gpt-6.2-sol"
+      },
+      "human_author": "tezuka.genki <tezuka.genki@gmail.com>"
+    }
+  }
+}
