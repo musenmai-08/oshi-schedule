@@ -13,15 +13,15 @@ productionはSupabase FreeのPostgreSQLを使用する。Supabase Freeの自動�
 
 ## 作成と監視
 
-### 読み取り専用・上書き禁止への切替（準備中）
+### 読み取り専用・上書き禁止（2026-12-31切替完了）
 
 1. SSO復旧後、`node scripts/database/provision-production-backup-reader.mjs PROVISION_PRODUCTION_BACKUP_READER` により、production専用 `oshi_backup_reader` と `oshi-schedule-production/app/database-backup-url` を作成・SELECT検証する。既存role/Secretがあれば再作成しない。migration passwordには触れない。
 2. 改修PRをCI成功後にmergeし、同一SHAのmigration attestationを作成して正式infra workflowでIAM policyを更新する。切替前後は日次実行と競合しない時間帯を選ぶ。IAMはbackup reader Secretのみにアクセスし、S3 PutObjectに `If-None-Match: *` を必須とする。新workflowも条件付きPutObjectのみを使用する。
 3. 手動backupを1回実行し、dump/manifestの生成、暗号化、7日保持、隔離restoreを確認する。失敗時はbackup workflowとIAMの整合を確認し、既存objectは消さない。
 
-YouTube API Dataの保持上限を守るため、非現行versionを追加保持する方式ではなく上書き拒否を採用する。7日Lifecycleと削除権限の不付与は維持する。以下は切替前の現行運用である。
+YouTube API Dataの保持上限を守るため、非現行versionを追加保持する方式ではなく上書き拒否を採用する。7日Lifecycleと削除権限の不付与を維持する。production backup run `52875880155` でdump・manifest・隔離restoreの受入を完了した。
 
-- workflowはGitHub Environment `production-backup` のOIDC roleを使用し、migration用DB URLはrunnerとバックアップ用コンテナの実行時だけ渡す。値はartifactやログに記録しない。
+- workflowはGitHub Environment `production-backup` のOIDC roleを使用し、読み取り専用backup DB URLはrunnerとバックアップ用コンテナの実行時だけ渡す。migration用Secretにはアクセスできない。値はartifactやログに記録しない。日次自動実行を維持するためEnvironmentはmain限定とし、手動承認は要求しない。
 - 読み取り専用トランザクションのスナップショットから、`pg_dump` とmigration・retention情報を取得する。復元リストを検証後、S3へSHA-256付きでアップロードし、dumpのサイズとETagをmanifestに記録する。manifestの形式はv1のまま、Channel・Broadcastそれぞれの件数、最古取得日時、削除期限を追加する。取得日時がNULLの行は作成日時で判定する。
 - bucketはBlock Public Access、TLS必須、SSE-S3、7日expiration、`RETAIN`である。stack削除をデータ削除とみなさない。
 - [独立したS3監査](monitoring.md#s3バックアップ監査)が、毎時、全世代の組み合わせ・同一性・データ期限を確認する。復元前には新しいmanifestのSHA-256をダウンロードしたdumpと照合する。
